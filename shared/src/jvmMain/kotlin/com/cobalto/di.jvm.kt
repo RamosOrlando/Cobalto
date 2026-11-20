@@ -14,7 +14,9 @@ import org.koin.dsl.module
 
 actual val platformModule = module {
     single<RoomDatabase.Builder<AppDatabase>> {
-        val dbFile = File(System.getProperty("user.home"), "materials.db")
+        val baseDir = File(System.getProperty("user.home") ?: ".", "CobaltoProjects")
+        baseDir.mkdirs()
+        val dbFile = File(baseDir, "materials.db")
         Room.databaseBuilder<AppDatabase>(
             name = dbFile.absolutePath,
             factory = { AppDatabaseConstructor.initialize() }

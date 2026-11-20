@@ -161,6 +161,12 @@ class ProjectViewModel(
         }
     }
 
+    fun reorderProjectItems(projectId: String, moduleId: String, reorderedItemIds: List<String>) {
+        viewModelScope.launch {
+            projectRepository.reorderProjectItems(projectId, moduleId, reorderedItemIds)
+        }
+    }
+
     fun getProjectIncidenceFormats(projectId: String): Flow<List<IncidenceFormat>> {
         return projectRepository.getProjectIncidenceFormats(projectId)
     }
@@ -168,6 +174,28 @@ class ProjectViewModel(
     fun saveProjectIncidenceFormats(projectId: String, formats: List<IncidenceFormat>) {
         viewModelScope.launch {
             projectRepository.saveProjectIncidenceFormats(projectId, formats)
+        }
+    }
+
+    fun getApuResourcesForProjectItem(projectId: String, itemId: String): Flow<List<com.cobalto.features.apu.domain.model.ApuResourceItem>> {
+        return projectRepository.getApuResourcesForProjectItem(projectId, itemId)
+    }
+
+    fun addResourceToProjectItem(projectId: String, itemId: String, resourceId: String, quantity: Double) {
+        viewModelScope.launch {
+            projectRepository.addResourceToProjectItem(projectId, itemId, resourceId, quantity)
+        }
+    }
+
+    fun deleteResourceFromProjectItem(projectId: String, itemId: String, resourceId: String) {
+        viewModelScope.launch {
+            projectRepository.deleteResourceFromProjectItem(projectId, itemId, resourceId)
+        }
+    }
+
+    fun updateProjectItemUnitPrice(projectId: String, itemId: String, quantity: Double, unitPrice: Double) {
+        viewModelScope.launch {
+            projectRepository.updateItemQuantityAndPrice(projectId, itemId, quantity, unitPrice)
         }
     }
 }

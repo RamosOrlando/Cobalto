@@ -11,6 +11,9 @@ import com.cobalto.core.database.project.ProjectIncidenceFormatEntity
 import com.cobalto.core.database.project.ProjectItemEntity
 import com.cobalto.core.database.project.ProjectItemResourceEntity
 import com.cobalto.core.database.project.ProjectModuleEntity
+import com.cobalto.core.database.project.ProjectResourceEntity
+import com.cobalto.core.database.resource.ResourceDao
+import com.cobalto.features.apu.domain.model.ApuResourceItem
 import com.cobalto.features.db.domain.model.DbSubItem
 import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
 import com.cobalto.features.presupuesto.domain.model.Project
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.map
 
 class ProjectRepositoryImpl(
     private val projectDao: ProjectDao,
+    private val resourceDao: ResourceDao,
     private val dbItemResourceDao: DbItemResourceDao,
     private val projectDatabaseManager: ProjectDatabaseManager
 ) : ProjectRepository {
@@ -136,21 +140,23 @@ class ProjectRepositoryImpl(
                         if (modules.any { it.moduleId == item.moduleId }) item.moduleId else (firstModuleId ?: item.moduleId)
                     }
                     modules.map { mod ->
-                        val moduleItems = (itemsByModule[mod.moduleId] ?: emptyList()).map { itemEntity ->
-                            ProjectItem(
-                                itemId = itemEntity.itemId,
-                                moduleId = itemEntity.moduleId,
-                                name = itemEntity.name,
-                                unit = itemEntity.unit,
-                                dbId = itemEntity.dbId,
-                                code = itemEntity.code,
-                                imagePath = itemEntity.imagePath,
-                                unitPrice = itemEntity.unitPrice,
-                                quantity = itemEntity.quantity,
-                                totalAmount = itemEntity.totalAmount,
-                                orderIndex = itemEntity.orderIndex
-                            )
-                        }
+                        val moduleItems = (itemsByModule[mod.moduleId] ?: emptyList())
+                            .sortedBy { it.orderIndex }
+                            .map { itemEntity ->
+                                ProjectItem(
+                                    itemId = itemEntity.itemId,
+                                    moduleId = itemEntity.moduleId,
+                                    name = itemEntity.name,
+                                    unit = itemEntity.unit,
+                                    dbId = itemEntity.dbId,
+                                    code = itemEntity.code,
+                                    imagePath = itemEntity.imagePath,
+                                    unitPrice = itemEntity.unitPrice,
+                                    quantity = itemEntity.quantity,
+                                    totalAmount = itemEntity.totalAmount,
+                                    orderIndex = itemEntity.orderIndex
+                                )
+                            }
                         ProjectModule(
                             moduleId = mod.moduleId,
                             code = mod.code,
@@ -199,6 +205,7 @@ class ProjectRepositoryImpl(
         } else {
             modules.firstOrNull()?.moduleId ?: moduleId
         }
+        val maxOrderIndex = projectDb.projectItemDao().getMaxOrderIndexForModule(validModuleId)
         val entity = ProjectItemEntity(
             itemId = randomUUID(),
             moduleId = validModuleId,
@@ -209,7 +216,8 @@ class ProjectRepositoryImpl(
             imagePath = imagePath,
             unitPrice = unitPrice,
             quantity = quantity,
-            totalAmount = quantity * unitPrice
+            totalAmount = quantity * unitPrice,
+            orderIndex = maxOrderIndex + 1
         )
         projectDb.projectItemDao().insertItem(entity)
     }
@@ -221,7 +229,31 @@ class ProjectRepositoryImpl(
 
     override suspend fun deleteItem(projectId: String, itemId: String) {
         val projectDb = getProjectDatabase(projectId)
+        val allItems = projectDb.projectItemDao().getAllItems().first()
+        val itemToDelete = allItems.find { it.itemId == itemId }
+        val moduleId = itemToDelete?.moduleId
         projectDb.projectItemDao().deleteItem(itemId)
+        if (moduleId != null) {
+            val remainingItems = projectDb.projectItemDao().getItemsForModule(moduleId).first()
+            val updatedItems = remainingItems.mapIndexed { index, item ->
+                item.copy(orderIndex = index + 1)
+            }
+            if (updatedItems.isNotEmpty()) {
+                projectDb.projectItemDao().insertItems(updatedItems)
+            }
+        }
+    }
+
+    override suspend fun reorderProjectItems(projectId: String, moduleId: String, reorderedItemIds: List<String>) {
+        val projectDb = getProjectDatabase(projectId)
+        val allItemsMap = projectDb.projectItemDao().getAllItems().first().associateBy { it.itemId }
+        val updatedItems = reorderedItemIds.mapIndexedNotNull { index, itemId ->
+            val entity = allItemsMap[itemId]
+            entity?.copy(orderIndex = index + 1)
+        }
+        if (updatedItems.isNotEmpty()) {
+            projectDb.projectItemDao().insertItems(updatedItems)
+        }
     }
 
     override fun getProjectTotalAmount(projectId: String): Flow<Double> {
@@ -243,6 +275,7 @@ class ProjectRepositoryImpl(
         } else {
             modules.firstOrNull()?.moduleId ?: moduleId
         }
+        val maxOrderIndex = projectDb.projectItemDao().getMaxOrderIndexForModule(validModuleId)
         val newItemId = randomUUID()
         val entity = ProjectItemEntity(
             itemId = newItemId,
@@ -255,21 +288,39 @@ class ProjectRepositoryImpl(
             unitPrice = dbSubItem.total ?: 0.0,
             quantity = 1.0,
             totalAmount = dbSubItem.total ?: 0.0,
-            orderIndex = 0
+            orderIndex = maxOrderIndex + 1
         )
         projectDb.projectItemDao().insertItem(entity)
 
         runCatching {
             val resources = dbItemResourceDao.getResourcesForDbItem(dbSubItem.itemId).first()
             if (resources.isNotEmpty()) {
-                val projectResources = resources.map { res ->
+                val masterResourcesMap = resourceDao.getResources().first().associateBy { it.resourceId }
+
+                val projectItemResources = resources.map { res ->
                     ProjectItemResourceEntity(
                         itemId = newItemId,
                         resourceId = res.resourceId,
                         quantity = res.quantity
                     )
                 }
-                projectDb.projectItemResourceDao().insertProjectItemResources(projectResources)
+                projectDb.projectItemResourceDao().insertProjectItemResources(projectItemResources)
+
+                val projectResourceEntities = resources.map { res ->
+                    val master = masterResourcesMap[res.resourceId]
+                    ProjectResourceEntity(
+                        resourceId = res.resourceId,
+                        name = master?.name ?: res.name,
+                        unit = master?.unit ?: res.unit,
+                        makerId = master?.makerId ?: "",
+                        sectionId = master?.sectionId ?: res.sectionId ?: "",
+                        specId = master?.specId,
+                        providerId = master?.providerId,
+                        price = master?.price ?: res.price ?: 0.0,
+                        quoteDate = master?.quoteDate
+                    )
+                }
+                projectDb.projectResourceDao().insertProjectResources(projectResourceEntities)
             }
         }
     }
@@ -310,5 +361,71 @@ class ProjectRepositoryImpl(
             )
         }
         projectDb.projectIncidenceFormatDao().insertIncidenceFormats(entities)
+    }
+
+    override fun getApuResourcesForProjectItem(projectId: String, itemId: String): Flow<List<ApuResourceItem>> {
+        return flow {
+            val projectDb = getProjectDatabase(projectId)
+            emitAll(
+                projectDb.projectItemResourceDao().getResourcesForProjectItem(itemId).map { list ->
+                    list.map { res ->
+                        ApuResourceItem(
+                            code = res.resourceId,
+                            description = res.name,
+                            unit = res.unit,
+                            quantity = res.quantity,
+                            unitPrice = res.price ?: 0.0,
+                            sectionId = res.sectionId
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    override suspend fun addResourceToProjectItem(
+        projectId: String,
+        itemId: String,
+        resourceId: String,
+        quantity: Double
+    ) {
+        val projectDb = getProjectDatabase(projectId)
+        val entity = ProjectItemResourceEntity(
+            itemId = itemId,
+            resourceId = resourceId,
+            quantity = quantity
+        )
+        projectDb.projectItemResourceDao().insertProjectItemResource(entity)
+
+        runCatching {
+            val existing = projectDb.projectResourceDao().getProjectResourceById(resourceId)
+            if (existing == null) {
+                val masterResourcesMap = resourceDao.getResources().first().associateBy { it.resourceId }
+                val master = masterResourcesMap[resourceId]
+                if (master != null) {
+                    val projectRes = ProjectResourceEntity(
+                        resourceId = master.resourceId,
+                        name = master.name,
+                        unit = master.unit,
+                        makerId = master.makerId,
+                        sectionId = master.sectionId,
+                        specId = master.specId,
+                        providerId = master.providerId,
+                        price = master.price ?: 0.0,
+                        quoteDate = master.quoteDate
+                    )
+                    projectDb.projectResourceDao().insertProjectResource(projectRes)
+                }
+            }
+        }
+    }
+
+    override suspend fun deleteResourceFromProjectItem(
+        projectId: String,
+        itemId: String,
+        resourceId: String
+    ) {
+        val projectDb = getProjectDatabase(projectId)
+        projectDb.projectItemResourceDao().deleteProjectItemResource(itemId, resourceId)
     }
 }

@@ -3,7 +3,7 @@ package com.cobalto.features.db.domain.repository
 import com.cobalto.core.database.db_item_resource.DbItemResourceCounts
 import com.cobalto.features.db.domain.model.DbItem
 import com.cobalto.features.db.domain.model.DbSubItem
-import com.cobalto.features.db.presentation.ApuResourceItem
+import com.cobalto.features.apu.domain.model.ApuResourceItem
 import kotlinx.coroutines.flow.Flow
 
 interface DbRepository {

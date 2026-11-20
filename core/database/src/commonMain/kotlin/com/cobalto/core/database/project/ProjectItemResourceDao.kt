@@ -18,9 +18,9 @@ data class ProjectItemResourceWithDetails(
 @Dao
 interface ProjectItemResourceDao {
     @Query("""
-        SELECT pir.itemId, pir.resourceId, COALESCE(r.name, pir.resourceId) AS name, COALESCE(r.unit, 'unid') AS unit, r.price, pir.quantity, r.sectionId
+        SELECT pir.itemId, pir.resourceId, COALESCE(pr.name, pir.resourceId) AS name, COALESCE(pr.unit, 'unid') AS unit, pr.price, pir.quantity, pr.sectionId
         FROM ProjectItemResource pir
-        LEFT JOIN Resource r ON pir.resourceId = r.resourceId
+        LEFT JOIN ProjectResource pr ON pir.resourceId = pr.resourceId
         WHERE pir.itemId = :itemId
     """)
     fun getResourcesForProjectItem(itemId: String): Flow<List<ProjectItemResourceWithDetails>>

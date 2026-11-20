@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 33,
-    "identityHash": "e6dd37fbeb686f8399c7a14c472577c8",
+    "identityHash": "fb7b4c043d1dfacdaddc8a3183b5e1a8",
     "entities": [
       {
         "tableName": "Category",
@@ -1013,6 +1013,88 @@
         ]
       },
       {
+        "tableName": "ProjectResource",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`resourceId` TEXT NOT NULL, `name` TEXT NOT NULL, `unit` TEXT NOT NULL, `makerId` TEXT NOT NULL, `sectionId` TEXT NOT NULL, `specId` TEXT, `providerId` TEXT, `price` REAL, `quoteDate` TEXT, PRIMARY KEY(`resourceId`))",
+        "fields": [
+          {
+            "fieldPath": "resourceId",
+            "columnName": "resourceId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "unit",
+            "columnName": "unit",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "makerId",
+            "columnName": "makerId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sectionId",
+            "columnName": "sectionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "specId",
+            "columnName": "specId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "providerId",
+            "columnName": "providerId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "price",
+            "columnName": "price",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "quoteDate",
+            "columnName": "quoteDate",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "resourceId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_ProjectResource_makerId",
+            "unique": false,
+            "columnNames": [
+              "makerId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_ProjectResource_makerId` ON `${TABLE_NAME}` (`makerId`)"
+          },
+          {
+            "name": "index_ProjectResource_sectionId",
+            "unique": false,
+            "columnNames": [
+              "sectionId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_ProjectResource_sectionId` ON `${TABLE_NAME}` (`sectionId`)"
+          }
+        ]
+      },
+      {
         "tableName": "User",
         "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`userId` TEXT NOT NULL, `name` TEXT NOT NULL, `lastName` TEXT NOT NULL, `email` TEXT NOT NULL, `roleId` INTEGER NOT NULL, `professionId` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `cellphone` INTEGER, PRIMARY KEY(`userId`), FOREIGN KEY(`roleId`) REFERENCES `UserRole`(`roleId`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`professionId`) REFERENCES `UserProfession`(`professionId`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
         "fields": [
@@ -1333,7 +1415,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e6dd37fbeb686f8399c7a14c472577c8')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'fb7b4c043d1dfacdaddc8a3183b5e1a8')"
     ]
   }
 }

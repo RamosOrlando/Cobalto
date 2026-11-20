@@ -141,7 +141,7 @@ val dataModule = module {
     factory<UserRemoteDataSource> { SupabaseUserDataSource(get()) }
     single<UserRepository> { UserRepositoryImpl(get(), get()) }
 
-    single<ProjectRepository> { ProjectRepositoryImpl(get(), get(), get()) }
+    single<ProjectRepository> { ProjectRepositoryImpl(get(), get(), get(), get()) }
 
     single<SyncRepository> { SyncRepositoryImpl(get(), get(), get(), get(), get(), get(), get()) }
 

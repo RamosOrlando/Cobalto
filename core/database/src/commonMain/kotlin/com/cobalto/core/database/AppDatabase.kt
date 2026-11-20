@@ -37,6 +37,8 @@ import com.cobalto.core.database.project.ProjectItemResourceDao
 import com.cobalto.core.database.project.ProjectItemResourceEntity
 import com.cobalto.core.database.project.ProjectModuleDao
 import com.cobalto.core.database.project.ProjectModuleEntity
+import com.cobalto.core.database.project.ProjectResourceDao
+import com.cobalto.core.database.project.ProjectResourceEntity
 import com.cobalto.core.database.user.*
 
 @Database(entities = [CategoryEntity::class, SectionEntity::class,
@@ -45,7 +47,7 @@ import com.cobalto.core.database.user.*
     DbItemEntity::class, DbItemResourceEntity::class, DecimalFormatEntity::class,
     IncidenceFormatEntity::class, ProjectEntity::class, ProjectModuleEntity::class,
     ProjectItemEntity::class, ProjectItemResourceEntity::class, ProjectIncidenceFormatEntity::class,
-    UserEntity::class, UserRoleEntity::class, UserProfessionEntity::class,
+    ProjectResourceEntity::class, UserEntity::class, UserRoleEntity::class, UserProfessionEntity::class,
     UserPlanEntity::class, SubscriptionHistoryEntity::class], version = 33)
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -67,6 +69,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun projectItemDao(): ProjectItemDao
     abstract fun projectItemResourceDao(): ProjectItemResourceDao
     abstract fun projectIncidenceFormatDao(): ProjectIncidenceFormatDao
+    abstract fun projectResourceDao(): ProjectResourceDao
 }
 
 @Suppress("NO_ACTUAL_FOR_EXPECT")
