@@ -1,5 +1,11 @@
 package com.cobalto.features.apu.presentation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,14 +20,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -32,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cobalto.core.common.domain.model.Resource
 import com.cobalto.core.domain.util.ResultState
+import com.cobalto.core.presentation.components.AdaptiveMultiAddPickerLayout
+import com.cobalto.core.presentation.components.SwipeToRevealDeleteBox
 import com.cobalto.core.presentation.theme.IndustrialShapes
 import com.cobalto.features.apu.domain.model.ApuCategorySection
 import com.cobalto.features.apu.domain.model.ApuResourceItem
@@ -60,73 +70,92 @@ fun ApuDetailContent(
     modifier: Modifier = Modifier
 ) {
     var activeFilterType by remember { mutableStateOf<ResourceFilterType?>(null) }
+    var addedCount by remember { mutableIntStateOf(0) }
+    val existingResourceIds = remember(apuSections) {
+        apuSections.flatMap { it.items }.mapNotNull { it.code }.toSet()
+    }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isWideScreen = maxWidth >= 720.dp
-
-        Scaffold(
-            topBar = {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 2.dp,
+    Scaffold(
+        topBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(width = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(width = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    IconButton(
+                        onClick = onBackClick,
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        IconButton(
-                            onClick = onBackClick,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Volver",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Volver",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
 
-                        Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = title,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (!code.isNullOrBlank()) "Código: $code | Unidad: $unit" else "Unidad: $unit",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (!code.isNullOrBlank()) "Código: $code | Unidad: $unit" else "Unidad: $unit",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
                     }
                 }
+            }
+        },
+        modifier = modifier.fillMaxSize()
+    ) { paddingValues ->
+        AdaptiveMultiAddPickerLayout(
+            isPickerVisible = activeFilterType != null,
+            pickerTitle = activeFilterType?.panelTitle() ?: "",
+            pickerSubtitle = "Selecciona los recursos que deseas agregar.",
+            addedCount = addedCount,
+            finishButtonText = "Listo",
+            onFinishPicker = {
+                activeFilterType = null
+                addedCount = 0
             },
-            modifier = Modifier.fillMaxSize()
-        ) { paddingValues ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Left Column: APU Table Container
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .background(MaterialTheme.colorScheme.background),
+            pickerContent = {
+                activeFilterType?.let { filterType ->
+                    AddResourcePanelContent(
+                        filterType = filterType,
+                        existingResourceIds = existingResourceIds,
+                        onResourceSelected = { resource ->
+                            addedCount++
+                            onAddResourceSelected(resource)
+                        }
+                    )
+                }
+            },
+            mainContent = {
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                        .fillMaxSize()
+                        .padding(8.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
                     Card(
@@ -159,7 +188,12 @@ fun ApuDetailContent(
                                 ApuSectionBlock(
                                     section = section,
                                     onAddClick = if (filterType != null) {
-                                        { activeFilterType = filterType }
+                                        {
+                                            if (activeFilterType != filterType) {
+                                                addedCount = 0
+                                            }
+                                            activeFilterType = filterType
+                                        }
                                     } else null,
                                     onQuantityChange = onQuantityChange,
                                     onDeleteResource = onDeleteResource
@@ -178,45 +212,8 @@ fun ApuDetailContent(
                         }
                     }
                 }
-
-                // Right Column for Desktop / Wide Screen: Side Panel
-                if (isWideScreen && activeFilterType != null) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                        shape = IndustrialShapes.small,
-                        modifier = Modifier
-                            .width(380.dp)
-                            .fillMaxHeight()
-                            .border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                shape = IndustrialShapes.small
-                            )
-                            .padding(12.dp)
-                    ) {
-                        AddResourcePanelContent(
-                            filterType = activeFilterType!!,
-                            onDismiss = { activeFilterType = null },
-                            onResourceSelected = { resource ->
-                                onAddResourceSelected(resource)
-                            }
-                        )
-                    }
-                }
             }
-
-            // Modal Dialog for Mobile / Compact Screen
-            if (!isWideScreen && activeFilterType != null) {
-                AddResourceDialog(
-                    filterType = activeFilterType!!,
-                    onDismiss = { activeFilterType = null },
-                    onResourceSelected = { resource ->
-                        onAddResourceSelected(resource)
-                    }
-                )
-            }
-        }
+        )
     }
 }
 
@@ -234,7 +231,6 @@ fun ApuTableHeaderRow() {
         Text("Rend.", fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.9f))
         Text("P.Unit", fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1.0f))
         Text("Total", fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
-        Spacer(modifier = Modifier.width(28.dp))
     }
 }
 
@@ -275,13 +271,15 @@ fun ApuSectionBlock(
 
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
-        section.items.forEach { resourceItem ->
-            ApuResourceRow(
-                item = resourceItem,
-                onQuantityChange = { newQty -> onQuantityChange(resourceItem, newQty) },
-                onDelete = { onDeleteResource(resourceItem) }
-            )
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        section.items.forEachIndexed { index, resourceItem ->
+            key(resourceItem.code ?: "${section.title}_$index") {
+                ApuResourceRow(
+                    item = resourceItem,
+                    onQuantityChange = { newQty -> onQuantityChange(resourceItem, newQty) },
+                    onDelete = { onDeleteResource(resourceItem) }
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
         }
 
         // Section Subtotal Row
@@ -316,71 +314,68 @@ fun ApuResourceRow(
 ) {
     var qtyText by remember(item.quantity) { mutableStateOf(item.quantity.toString()) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp, horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    SwipeToRevealDeleteBox(
+        onDelete = onDelete,
+        deleteContentDescription = "Eliminar ${item.description}",
     ) {
-        Text(text = item.description, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(3.0f))
-        Text(text = item.unit, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.7f))
-
-        Box(
+        Row(
             modifier = Modifier
-                .weight(0.9f)
-                .padding(horizontal = 2.dp),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(vertical = 4.dp, horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            BasicTextField(
-                value = qtyText,
-                onValueChange = { input ->
-                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
-                        qtyText = input
-                        val parsed = input.toDoubleOrNull() ?: 0.0
-                        onQuantityChange(parsed)
-                    }
-                },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            Text(text = item.description, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(3.0f))
+            Text(text = item.unit, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.7f))
+
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = IndustrialShapes.small
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = IndustrialShapes.small
-                    )
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
-            )
-        }
+                    .weight(0.9f)
+                    .padding(horizontal = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BasicTextField(
+                    value = qtyText,
+                    onValueChange = { input ->
+                        if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                            qtyText = input
+                            val parsed = input.toDoubleOrNull() ?: 0.0
+                            onQuantityChange(parsed)
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = IndustrialShapes.small
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = IndustrialShapes.small
+                        )
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                )
+            }
 
-        Text(text = formatNumber(item.unitPrice), fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1.0f))
-        Text(text = formatNumber(item.totalPrice), fontSize = 11.sp, textAlign = TextAlign.End, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.1f))
-
-        IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-            Icon(
-                imageVector = Icons.Default.Delete,
-                contentDescription = "Eliminar",
-                tint = Color.Red.copy(alpha = 0.7f),
-                modifier = Modifier.size(16.dp)
-            )
+            Text(text = formatNumber(item.unitPrice), fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1.0f))
+            Text(text = formatNumber(item.totalPrice), fontSize = 11.sp, textAlign = TextAlign.End, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.1f))
         }
     }
 }
 
 @Composable
 fun ApuIncidenciasBlock(
-    evaluatedIncidences: List<EvaluatedIncidence>
+    evaluatedIncidences: List<EvaluatedIncidence>,
+    initiallyExpanded: Boolean = false
 ) {
     val visibleIncidences = remember(evaluatedIncidences) {
         evaluatedIncidences.filter { it.incidence.isVisible && it.incidence.formula.trim() != "1" }
@@ -388,75 +383,112 @@ fun ApuIncidenciasBlock(
 
     if (visibleIncidences.isEmpty()) return
 
+    var isExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        label = "incidenciasChevronRotation"
+    )
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                .clickable { isExpanded = !isExpanded }
                 .padding(vertical = 6.dp, horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                imageVector = Icons.Default.Calculate,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "INCIDENCIAS Y COSTOS INDIRECTOS",
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-        }
-
-        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-
-        visibleIncidences.forEachIndexed { index, item ->
-            val isFinalRow = index == visibleIncidences.lastIndex || item.incidence.codigo.uppercase() == "T-PU"
-
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        if (isFinalRow) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                        else Color.Transparent
-                    )
-                    .padding(vertical = 6.dp, horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.weight(1f)
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = item.incidence.name,
-                        fontWeight = if (isFinalRow) FontWeight.ExtraBold else FontWeight.Medium,
-                        fontSize = if (isFinalRow) 13.sp else 12.sp,
-                        color = if (isFinalRow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (item.incidence.percent > 0.0 && item.incidence.percent < 100.0)
-                            "Fórmula: ${item.incidence.formula} (${item.incidence.percent}%)"
-                        else
-                            "Fórmula: ${item.incidence.formula}",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
+                Icon(
+                    imageVector = Icons.Default.Calculate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "${formatNumber(item.calculatedValue)} Bs.",
-                    fontWeight = if (isFinalRow) FontWeight.ExtraBold else FontWeight.Bold,
-                    fontSize = if (isFinalRow) 14.sp else 12.sp,
-                    color = if (isFinalRow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    text = "INCIDENCIAS Y COSTOS INDIRECTOS",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            if (index < visibleIncidences.lastIndex) {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            IconButton(
+                onClick = { isExpanded = !isExpanded },
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ExpandMore,
+                    contentDescription = if (isExpanded) "Ocultar incidencias" else "Ver incidencias",
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRotation)
                 )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                visibleIncidences.forEachIndexed { index, item ->
+                    val isFinalRow = index == visibleIncidences.lastIndex || item.incidence.codigo.uppercase() == "T-PU"
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (isFinalRow) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                else Color.Transparent
+                            )
+                            .padding(vertical = 6.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = item.incidence.name,
+                                fontWeight = if (isFinalRow) FontWeight.ExtraBold else FontWeight.Medium,
+                                fontSize = if (isFinalRow) 13.sp else 12.sp,
+                                color = if (isFinalRow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (item.incidence.percent > 0.0 && item.incidence.percent < 100.0)
+                                    "Fórmula: ${item.incidence.formula} (${item.incidence.percent}%)"
+                                else
+                                    "Fórmula: ${item.incidence.formula}",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Text(
+                            text = "${formatNumber(item.calculatedValue)} Bs.",
+                            fontWeight = if (isFinalRow) FontWeight.ExtraBold else FontWeight.Bold,
+                            fontSize = if (isFinalRow) 14.sp else 12.sp,
+                            color = if (isFinalRow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    if (index < visibleIncidences.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+                    }
+                }
             }
         }
     }
@@ -487,37 +519,18 @@ fun ApuGrandTotalRow(grandTotal: Double) {
     }
 }
 
-@Composable
-fun AddResourceDialog(
-    filterType: ResourceFilterType,
-    onDismiss: () -> Unit,
-    onResourceSelected: (Resource) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = {},
-        text = {
-            AddResourcePanelContent(
-                filterType = filterType,
-                onDismiss = onDismiss,
-                onResourceSelected = { resource ->
-                    onResourceSelected(resource)
-                    onDismiss()
-                }
-            )
-        },
-        shape = IndustrialShapes.medium,
-        containerColor = MaterialTheme.colorScheme.surface
-    )
+private fun ResourceFilterType.panelTitle(): String = when (this) {
+    ResourceFilterType.MATERIALS -> "Agregar Material"
+    ResourceFilterType.LABOR -> "Agregar Mano de Obra"
+    ResourceFilterType.EQUIPMENT -> "Agregar Equipo / Maquinaria"
 }
 
 @Composable
 fun AddResourcePanelContent(
     filterType: ResourceFilterType,
-    onDismiss: () -> Unit,
     onResourceSelected: (Resource) -> Unit,
     modifier: Modifier = Modifier,
+    existingResourceIds: Set<String> = emptySet(),
     resourceRepository: ResourceRepository = koinInject(),
     makerRemoteDataSource: MakerRemoteDataSource = koinInject()
 ) {
@@ -538,12 +551,6 @@ fun AddResourcePanelContent(
                 it.resource.sectionId == "Equipment-Equipment"
             }
         }
-    }
-
-    val panelTitle = when (filterType) {
-        ResourceFilterType.MATERIALS -> "Agregar Material"
-        ResourceFilterType.LABOR -> "Agregar Mano de Obra"
-        ResourceFilterType.EQUIPMENT -> "Agregar Equipo / Maquinaria"
     }
 
     LaunchedEffect(filterType) {
@@ -585,27 +592,6 @@ fun AddResourcePanelContent(
     Column(
         modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = panelTitle,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Cerrar",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
 
         OutlinedTextField(
             value = searchQuery,
@@ -649,19 +635,28 @@ fun AddResourcePanelContent(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
             ) {
                 items(filteredResources, key = { it.resource.resourceId }) { item ->
                     val displayPrice = item.resource.price
                         ?: item.prices.firstOrNull()?.priceHistory?.price
                         ?: 0.0
+                    val isAlreadyAdded = item.resource.resourceId in existingResourceIds
 
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isAlreadyAdded) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            }
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .clickable {
+                            .clickable(enabled = !isAlreadyAdded) {
                                 val selectedResource = item.resource.copy(price = displayPrice)
                                 onResourceSelected(selectedResource)
                             }
@@ -673,25 +668,44 @@ fun AddResourcePanelContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
                                 Text(
                                     text = item.resource.name,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Unidad: ${item.resource.unit} | P.Unit: S/ $displayPrice",
+                                    text = "Unidad: ${item.resource.unit}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Agregar",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isAlreadyAdded) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Agregado",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "${formatNumber(displayPrice)} Bs.",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }

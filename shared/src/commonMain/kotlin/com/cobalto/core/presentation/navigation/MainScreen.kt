@@ -1,11 +1,9 @@
 package com.cobalto.core.presentation.navigation
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -22,13 +20,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
+import com.cobalto.core.presentation.components.ExpandableTopAppBarSearch
 import com.cobalto.core.presentation.home.HomeScreen
 import com.cobalto.core.presentation.navigation.components.AppNavigationDrawerSheet
 import com.cobalto.core.presentation.navigation.components.CatalogDetailPlaceholder
 import com.cobalto.core.presentation.navigation.components.PlaceholderScreen
 import com.cobalto.core.presentation.theme.IndustrialTheme
 import com.cobalto.features.auth.domain.model.UserRole
-import androidx.compose.foundation.text.BasicTextField
 import com.cobalto.features.category.presentation.CategoryScreen
 import com.cobalto.features.db.presentation.DbEvent
 import com.cobalto.features.db.presentation.DbScreen
@@ -83,6 +81,13 @@ fun MainScreenContent(
 ) {
     val backstack = remember { mutableStateListOf<Screen>(initialScreen) }
     val currentScreen = backstack.lastOrNull() ?: initialScreen
+    var hideMainTopBar by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentScreen) {
+        if (currentScreen !is Screen.Db && currentScreen !is Screen.Presupuesto) {
+            hideMainTopBar = false
+        }
+    }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -119,7 +124,7 @@ fun MainScreenContent(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = true,
+        gesturesEnabled = drawerState.isOpen,
         scrimColor = DrawerDefaults.scrimColor,
         modifier = Modifier.fillMaxSize(),
         drawerContent = {
@@ -138,73 +143,78 @@ fun MainScreenContent(
         Scaffold(
             modifier = modifier.fillMaxSize(),
             topBar = {
-                TopAppBar(
-                    navigationIcon = {
-                        Surface(
-                            onClick = {
-                                coroutineScope.launch {
-                                    if (drawerState.isClosed) {
-                                        drawerState.open()
-                                    } else {
-                                        drawerState.close()
+                if (!hideMainTopBar) {
+                    TopAppBar(
+                        navigationIcon = {
+                            Surface(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        if (drawerState.isClosed) {
+                                            drawerState.open()
+                                        } else {
+                                            drawerState.close()
+                                        }
                                     }
-                                }
-                            },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier
-                                .padding(start = 8.dp, end = 4.dp)
-                                .size(40.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.fillMaxSize()
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .padding(start = 8.dp, end = 4.dp)
+                                    .size(40.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = "Menú Principal",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Menu,
+                                        contentDescription = "Menú Principal",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
-                        }
-                    },
-                    title = {
-                        Text(
-                            text = screenTitle,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.ExtraBold,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    actions = {
-                        if (currentScreen is Screen.Db) {
-                            val dbViewModel: DbViewModel = koinViewModel()
-                            val searchQuery by dbViewModel.searchQuery.collectAsState()
-
-                            DbTopAppBarSearch(
-                                query = searchQuery,
-                                onQueryChange = { dbViewModel.onEvent(DbEvent.OnSearchQueryChanged(it)) }
+                        },
+                        title = {
+                            Text(
+                                text = screenTitle,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }
+                        },
+                        actions = {
+                            if (currentScreen is Screen.Db) {
+                                val dbViewModel: DbViewModel = koinViewModel()
+                                val searchQuery by dbViewModel.searchQuery.collectAsState()
 
-                        if (currentScreen is Screen.Presupuesto) {
-                            IconButton(onClick = { }) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Configuración de Presupuesto",
-                                    tint = MaterialTheme.colorScheme.onSurface
+                                ExpandableTopAppBarSearch(
+                                    query = searchQuery,
+                                    onQueryChange = { dbViewModel.onEvent(DbEvent.OnSearchQueryChanged(it)) },
+                                    placeholder = "Buscar BD...",
+                                    contentDescription = "Buscar BD",
+                                    modifier = Modifier.padding(end = 4.dp)
                                 )
                             }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    modifier = Modifier.border(width = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                )
+
+                            if (currentScreen is Screen.Presupuesto) {
+                                IconButton(onClick = { }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = "Configuración de Presupuesto",
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        modifier = Modifier.border(width = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    )
+                }
             },
             bottomBar = {
                 if (isCatalogFlow && !shouldUseRail) {
@@ -346,8 +356,16 @@ fun MainScreenContent(
                                         backstack.add(Screen.Materiales)
                                     }
                                 )
-                                Screen.Db -> DbScreen()
-                                Screen.Presupuesto -> ProjectScreen()
+                                Screen.Db -> DbScreen(
+                                    onSubScreenVisibleChange = { isSubScreenVisible ->
+                                        hideMainTopBar = isSubScreenVisible
+                                    }
+                                )
+                                Screen.Presupuesto -> ProjectScreen(
+                                    onSubScreenVisibleChange = { isSubScreenVisible ->
+                                        hideMainTopBar = isSubScreenVisible
+                                    }
+                                )
                                 Screen.Configuracion -> PlaceholderScreen("Configuración", Icons.Default.Settings)
                                 else -> {
                                     Spacer(Modifier.size(0.dp))
@@ -456,70 +474,6 @@ private data class NavigationItem(
     val icon: ImageVector,
     val screen: Screen
 )
-
-@Composable
-private fun DbTopAppBarSearch(
-    query: String,
-    onQueryChange: (String) -> Unit
-) {
-    BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = Modifier
-            .widthIn(min = 150.dp, max = 220.dp)
-            .height(36.dp)
-            .background(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = com.cobalto.core.presentation.theme.IndustrialShapes.small
-            )
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-                shape = com.cobalto.core.presentation.theme.IndustrialShapes.small
-            )
-            .padding(horizontal = 8.dp),
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(
-            color = MaterialTheme.colorScheme.onSurface
-        ),
-        decorationBox = { innerTextField ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Buscar BD",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = "Buscar BD...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
-                    }
-                    innerTextField()
-                }
-                if (query.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onQueryChange("") },
-                        modifier = Modifier.size(20.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Limpiar",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
-    )
-}
 
 private fun isNavItemSelected(currentScreen: Screen, targetScreen: Screen): Boolean {
     return when (targetScreen) {

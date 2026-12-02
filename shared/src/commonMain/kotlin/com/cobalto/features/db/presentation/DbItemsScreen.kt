@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -33,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import com.cobalto.core.database.db_item_resource.DbItemResourceCounts
+import com.cobalto.core.presentation.components.ExpandableTopAppBarSearch
 import com.cobalto.core.presentation.components.LazyColumnFastScroller
 import com.cobalto.core.presentation.theme.*
 import com.cobalto.features.db.domain.model.DbItem
@@ -42,7 +41,6 @@ import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
 import com.cobalto.features.incidence_format.presentation.IncidenceFormatDialog
 import kotlinx.coroutines.flow.collectLatest
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DbItemsScreen(
     db: DbItem,
@@ -119,36 +117,44 @@ fun DbItemsScreen(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 4.dp)
+                        ) {
                             Text(
                                 text = db.name,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${filteredItems.size} elementos",
+                                text = "${filteredItems.size} items",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
                         var showSettingsMenu by remember { mutableStateOf(false) }
 
-                        IconButton(
-                            onClick = { viewModel.syncItemsForDb(db.dbId) },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Refrescar",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        ExpandableTopAppBarSearch(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            placeholder = "Buscar ítem...",
+                            contentDescription = "Buscar ítem",
+                            iconButtonSize = 36.dp,
+                            iconSize = 20.dp,
+                            minExpandedWidth = 150.dp,
+                            maxExpandedWidth = 210.dp
+                        )
 
                         Box {
                             IconButton(
@@ -239,12 +245,6 @@ fun DbItemsScreen(
                     .padding(paddingValues)
                     .background(MaterialTheme.colorScheme.background)
             ) {
-                // Search Bar WhatsApp Style
-                DbItemSearchBar(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it }
-                )
-
                 if (isLoading && filteredItems.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -877,53 +877,6 @@ fun WhatsAppDbItemRow(
             }
         }
     }
-}
-
-@Composable
-fun DbItemSearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit
-) {
-    val keyboardController = LocalSoftwareKeyboardController.current
-
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        placeholder = {
-            Text(
-                text = "Buscar por nombre o código...",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = "Buscar",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        imageVector = Icons.Default.Clear,
-                        contentDescription = "Limpiar"
-                    )
-                }
-            }
-        },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
-        singleLine = true,
-        shape = IndustrialShapes.small,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface
-        )
-    )
 }
 
 private fun formatNumber(value: Double, decimals: Int = 2): String {

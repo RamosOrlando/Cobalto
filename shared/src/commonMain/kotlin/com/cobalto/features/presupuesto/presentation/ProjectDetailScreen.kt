@@ -8,31 +8,47 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
+import com.cobalto.core.presentation.components.AdaptiveMultiAddPickerLayout
+import com.cobalto.core.presentation.components.SwipeToRevealDeleteBox
 import com.cobalto.core.presentation.theme.IndustrialShapes
+import com.cobalto.core.presentation.util.rememberReorderableState
 import com.cobalto.features.presupuesto.domain.model.Project
 import com.cobalto.features.presupuesto.domain.model.ProjectItem
 import com.cobalto.features.presupuesto.domain.model.ProjectModule
 import com.cobalto.features.presupuesto.presentation.components.AddItemDialog
 import com.cobalto.features.presupuesto.presentation.components.AddModuleDialog
-import com.cobalto.features.presupuesto.presentation.components.DbItemPickerDialog
+import com.cobalto.features.presupuesto.presentation.components.DbItemPickerContent
 import org.koin.compose.viewmodel.koinViewModel
-import kotlin.math.roundToInt
 
 @Composable
 fun ProjectDetailScreen(
@@ -91,25 +107,8 @@ fun ProjectDetailScreen(
 
     var targetModuleForAddItem by remember { mutableStateOf<ProjectModule?>(null) }
     var showDbItemPicker by remember { mutableStateOf(false) }
+    var pickerAddedCount by remember { mutableIntStateOf(0) }
     val availableDbs by viewModel.availableDbs.collectAsState()
-
-    if (showDbItemPicker) {
-        DbItemPickerDialog(
-            availableDbs = availableDbs,
-            viewModel = viewModel,
-            onDismiss = { showDbItemPicker = false },
-            onSelectDbItem = { dbSubItem ->
-                val targetModule = targetModuleForAddItem ?: modules.firstOrNull()
-                val targetModuleId = targetModule?.moduleId ?: ""
-                viewModel.importDbItemToModule(
-                    projectId = project.projectId,
-                    moduleId = targetModuleId,
-                    dbSubItem = dbSubItem
-                )
-                showDbItemPicker = false
-            }
-        )
-    }
 
     Column(
         modifier = modifier
@@ -219,26 +218,70 @@ fun ProjectDetailScreen(
             modules
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            items(displayModules, key = { it.moduleId }) { module ->
-                ModuleCardBlock(
-                    module = module,
-                    onAddItemClick = {
-                        targetModuleForAddItem = module
-                        showDbItemPicker = true
-                    },
-                    onItemClick = { item -> selectedProjectItem = item },
-                    onReorderItems = { moduleId, reorderedIds ->
-                        viewModel.reorderProjectItems(project.projectId, moduleId, reorderedIds)
-                    },
-                    onDeleteItem = { itemId -> viewModel.deleteItem(project.projectId, itemId) }
+        AdaptiveMultiAddPickerLayout(
+            isPickerVisible = showDbItemPicker,
+            pickerTitle = "Seleccionar Ítems",
+            pickerSubtitle = targetModuleForAddItem?.let { "Módulo: ${it.code} ${it.title}" }
+                ?: "Selecciona los ítems que deseas agregar al módulo.",
+            addedCount = pickerAddedCount,
+            finishButtonText = "Listo",
+            onFinishPicker = {
+                showDbItemPicker = false
+                pickerAddedCount = 0
+            },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            pickerContent = {
+                DbItemPickerContent(
+                    availableDbs = availableDbs,
+                    viewModel = viewModel,
+                    onSelectDbItem = { dbSubItem ->
+                        val targetModule = targetModuleForAddItem ?: modules.firstOrNull()
+                        val targetModuleId = targetModule?.moduleId ?: ""
+                        viewModel.importDbItemToModule(
+                            projectId = project.projectId,
+                            moduleId = targetModuleId,
+                            dbSubItem = dbSubItem
+                        )
+                        pickerAddedCount++
+                    }
                 )
+            },
+            mainContent = {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(displayModules, key = { it.moduleId }) { module ->
+                        ModuleCardBlock(
+                            module = module,
+                            onAddItemClick = {
+                                if (targetModuleForAddItem?.moduleId != module.moduleId || !showDbItemPicker) {
+                                    pickerAddedCount = 0
+                                }
+                                targetModuleForAddItem = module
+                                showDbItemPicker = true
+                            },
+                            onItemClick = { item -> selectedProjectItem = item },
+                            onItemQuantityChange = { item, newQuantity ->
+                                viewModel.updateProjectItemUnitPrice(
+                                    projectId = project.projectId,
+                                    itemId = item.itemId,
+                                    quantity = newQuantity,
+                                    unitPrice = item.unitPrice
+                                )
+                            },
+                            onReorderItems = { moduleId, reorderedIds ->
+                                viewModel.reorderProjectItems(project.projectId, moduleId, reorderedIds)
+                            },
+                            onDeleteItem = { itemId -> viewModel.deleteItem(project.projectId, itemId) }
+                        )
+                    }
+                }
             }
-        }
+        )
     }
 }
 
@@ -247,22 +290,21 @@ fun ModuleCardBlock(
     module: ProjectModule,
     onAddItemClick: () -> Unit,
     onItemClick: (ProjectItem) -> Unit,
+    onItemQuantityChange: (ProjectItem, Double) -> Unit,
     onReorderItems: (moduleId: String, reorderedItemIds: List<String>) -> Unit,
     onDeleteItem: (String) -> Unit
 ) {
-    var localItems by remember(module.items) { mutableStateOf(module.items) }
-    var draggingItemId by remember { mutableStateOf<String?>(null) }
-    var draggingOffsetY by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(module.items) {
-        if (draggingItemId == null) {
-            localItems = module.items
+    val reorderState = rememberReorderableState(
+        items = module.items,
+        getItemId = { it.itemId },
+        onReordered = { newOrder ->
+            onReorderItems(module.moduleId, newOrder.map { it.itemId })
         }
-    }
+    )
 
-    val isModuleActiveForDrag = draggingItemId != null
+    val isModuleActiveForDrag = reorderState.isDragging
     val density = LocalDensity.current
-    val rowHeightPx = with(density) { 44.dp.toPx() }
+    val rowHeightPx = with(density) { 52.dp.toPx() }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -330,7 +372,7 @@ fun ModuleCardBlock(
             HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
             // Items Table
-            if (localItems.isEmpty()) {
+            if (reorderState.localItems.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -353,54 +395,46 @@ fun ModuleCardBlock(
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Código", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(0.9f))
+                        Spacer(modifier = Modifier.width(44.dp))
                         Text("Descripción", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(2.2f))
                         Text("Und", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(0.6f))
                         Text("Metrado", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(0.9f))
                         Text("P.Unit", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(0.9f))
                         Text("Parcial", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(1.0f))
+                        Spacer(modifier = Modifier.width(24.dp))
                     }
 
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
-                    localItems.forEachIndexed { index, item ->
+                    reorderState.localItems.forEachIndexed { index, item ->
                         key(item.itemId) {
-                            val isDraggingThisItem = item.itemId == draggingItemId
+                            val isDraggingThisItem = item.itemId == reorderState.draggingItemId
+                            val itemOffsetY = reorderState.getItemOffsetY(item, rowHeightPx)
 
-                            ItemTableRow(
-                                item = item,
-                                displayIndex = index + 1,
-                                isDragging = isDraggingThisItem,
-                                dragOffsetY = if (isDraggingThisItem) draggingOffsetY else 0f,
-                                onClick = { onItemClick(item) },
-                                onDragStart = {
-                                    draggingItemId = item.itemId
-                                    draggingOffsetY = 0f
-                                },
-                                onDrag = { dragAmountY ->
-                                    draggingOffsetY += dragAmountY
-                                    val currentIndex = localItems.indexOfFirst { it.itemId == item.itemId }
-                                    if (currentIndex != -1) {
-                                        val steps = (draggingOffsetY / rowHeightPx).toInt()
-                                        if (steps != 0) {
-                                            val targetIndex = (currentIndex + steps).coerceIn(0, localItems.lastIndex)
-                                            if (targetIndex != currentIndex) {
-                                                val stepsMoved = targetIndex - currentIndex
-                                                localItems = localItems.toMutableList().apply {
-                                                    val moved = removeAt(currentIndex)
-                                                    add(targetIndex, moved)
-                                                }
-                                                draggingOffsetY -= stepsMoved * rowHeightPx
-                                            }
-                                        }
-                                    }
-                                },
-                                onDragEnd = {
-                                    draggingItemId = null
-                                    draggingOffsetY = 0f
-                                    onReorderItems(module.moduleId, localItems.map { it.itemId })
+                            SwipeToRevealDeleteBox(
+                                onDelete = { onDeleteItem(item.itemId) },
+                                enabled = !isModuleActiveForDrag,
+                                deleteContentDescription = "Eliminar ${item.name}",
+                                modifier = Modifier.graphicsLayer {
+                                    translationY = itemOffsetY
+                                    shadowElevation = if (isDraggingThisItem) 12f else 0f
                                 }
-                            )
+                            ) {
+                                ItemTableRow(
+                                    item = item,
+                                    displayIndex = index + 1,
+                                    isDragging = isDraggingThisItem,
+                                    onClick = { onItemClick(item) },
+                                    onQuantityChange = { newQuantity -> onItemQuantityChange(item, newQuantity) },
+                                    onDragStart = { reorderState.startDrag(item) },
+                                    onDrag = { dragAmountY ->
+                                        reorderState.onDrag(dragAmountY)
+                                    },
+                                    onDragEnd = {
+                                        reorderState.endDrag(rowHeightPx)
+                                    }
+                                )
+                            }
                             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         }
                     }
@@ -410,39 +444,87 @@ fun ModuleCardBlock(
     }
 }
 
+private val NumericInputRegex = Regex("^\\d*\\.?\\d*$")
+
 @Composable
 fun ItemTableRow(
     item: ProjectItem,
     displayIndex: Int,
     isDragging: Boolean,
-    dragOffsetY: Float,
     onClick: () -> Unit,
+    onQuantityChange: (Double) -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit
 ) {
+    val avatarInitial = item.name.trim().take(1).uppercase().ifEmpty { displayIndex.toString() }
+    val focusManager = LocalFocusManager.current
+    var quantityText by remember(item.itemId) { mutableStateOf(formatDouble(item.quantity)) }
+    var isQuantityFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(item.quantity) {
+        val currentParsed = quantityText.toDoubleOrNull()
+        val isIntermediateZero = (quantityText.isEmpty() || quantityText == ".") && item.quantity == 0.0
+        if (currentParsed != item.quantity && !isIntermediateZero) {
+            quantityText = formatDouble(item.quantity)
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                translationY = if (isDragging) dragOffsetY else 0f
-                shadowElevation = if (isDragging) 12f else 0f
-            }
             .background(
                 if (isDragging) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                 else Color.Transparent
             )
-            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = item.code.takeIf { !it.isNullOrBlank() } ?: "$displayIndex",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(0.9f)
-        )
+        // Circular Avatar (similar a DbItemsScreen)
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isDragging) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.primaryContainer
+                )
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            val initialColor = if (isDragging) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            }
+
+            if (!item.imagePath.isNullOrBlank()) {
+                SubcomposeAsyncImage(
+                    model = item.imagePath,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    error = {
+                        Text(
+                            text = avatarInitial,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = initialColor
+                        )
+                    }
+                )
+            } else {
+                Text(
+                    text = avatarInitial,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = initialColor
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
         Text(
             text = item.name,
             fontSize = 12.sp,
@@ -450,7 +532,92 @@ fun ItemTableRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(2.2f)
-                .pointerInput(item.itemId) {
+                .clickable(onClick = onClick)
+        )
+        Text(text = item.unit, fontSize = 12.sp, modifier = Modifier.weight(0.6f))
+
+        Box(
+            modifier = Modifier
+                .weight(0.9f)
+                .padding(horizontal = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BasicTextField(
+                value = quantityText,
+                onValueChange = { input ->
+                    val normalized = input.replace(',', '.')
+                    if (normalized.isEmpty() || NumericInputRegex.matches(normalized)) {
+                        quantityText = normalized
+                        val parsed = normalized.toDoubleOrNull()
+                        if (parsed != null) {
+                            onQuantityChange(parsed)
+                        } else if (normalized.isEmpty()) {
+                            onQuantityChange(0.0)
+                        }
+                    }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (quantityText.isEmpty() || quantityText == ".") {
+                            quantityText = formatDouble(item.quantity)
+                        }
+                        focusManager.clearFocus()
+                    }
+                ),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(32.dp)
+                            .background(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = IndustrialShapes.small
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isQuantityFocused) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                shape = IndustrialShapes.small
+                            )
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        innerTextField()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focusState ->
+                        isQuantityFocused = focusState.isFocused
+                        if (!focusState.isFocused && (quantityText.isEmpty() || quantityText == ".")) {
+                            quantityText = formatDouble(item.quantity)
+                        }
+                    }
+            )
+        }
+
+        Text(text = formatDouble(item.unitPrice), fontSize = 12.sp, modifier = Modifier.weight(0.9f))
+        Text(text = formatDouble(item.totalAmount), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1.0f))
+
+        Box(
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .pointerInput(Unit) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { onDragStart() },
                         onDrag = { change, dragAmount ->
@@ -460,12 +627,16 @@ fun ItemTableRow(
                         onDragEnd = { onDragEnd() },
                         onDragCancel = { onDragEnd() }
                     )
-                }
-        )
-        Text(text = item.unit, fontSize = 12.sp, modifier = Modifier.weight(0.6f))
-        Text(text = formatDouble(item.quantity), fontSize = 12.sp, modifier = Modifier.weight(0.9f))
-        Text(text = formatDouble(item.unitPrice), fontSize = 12.sp, modifier = Modifier.weight(0.9f))
-        Text(text = formatDouble(item.totalAmount), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1.0f))
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.DragHandle,
+                contentDescription = "Mover ítem",
+                tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 

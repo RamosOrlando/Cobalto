@@ -7,11 +7,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -38,6 +36,7 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun DbScreen(
     columns: Int? = null,
+    onSubScreenVisibleChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: DbViewModel = koinViewModel(),
     resourceRepository: ResourceRepository = koinInject()
@@ -46,6 +45,16 @@ fun DbScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val dbItemCountMap by viewModel.dbItemCountMap.collectAsState()
     var selectedDb by remember { mutableStateOf<DbItem?>(null) }
+
+    LaunchedEffect(selectedDb) {
+        onSubScreenVisibleChange(selectedDb != null)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onSubScreenVisibleChange(false)
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.onEvent(DbEvent.Refresh)
@@ -351,34 +360,6 @@ fun DbCard(
                 )
         )
 
-        // Top Right Count Badge
-        Surface(
-            color = Color.Black.copy(alpha = 0.55f),
-            shape = CircleShape,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.List,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = "$itemCount elementos",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                )
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -408,7 +389,7 @@ fun DbCard(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "$itemCount elementos",
+                    text = "$itemCount items",
                     color = Color.White.copy(alpha = 0.9f),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp

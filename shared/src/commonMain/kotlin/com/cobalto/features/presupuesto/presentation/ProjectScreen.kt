@@ -28,12 +28,23 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun ProjectScreen(
     modifier: Modifier = Modifier,
-    viewModel: ProjectViewModel = koinViewModel()
+    onSubScreenVisibleChange: (Boolean) -> Unit = {},
+    viewModel: ProjectViewModel = koinViewModel(),
 ) {
     val projects by viewModel.projects.collectAsState()
     val showCreateDialog by viewModel.showCreateDialog.collectAsState()
     val showIncidenceDialog by viewModel.showIncidenceDialog.collectAsState()
     var selectedProject by remember { mutableStateOf<Project?>(null) }
+
+    LaunchedEffect(selectedProject) {
+        onSubScreenVisibleChange(selectedProject != null)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onSubScreenVisibleChange(false)
+        }
+    }
 
     if (showCreateDialog) {
         CreateProjectDialog(
