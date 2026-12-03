@@ -75,6 +75,25 @@ class SupabaseDbDataSource(
         Unit
     }
 
+    override suspend fun updateDbItemDetails(
+        itemId: String,
+        name: String,
+        code: String?,
+        unit: String
+    ): Unit = withContext(Dispatchers.IO) {
+        supabaseClient.postgrest["DbItem"]
+            .update({
+                set("name", name)
+                set("Code", code)
+                set("unit", unit)
+            }) {
+                filter {
+                    eq("itemId", itemId)
+                }
+            }
+        Unit
+    }
+
     override suspend fun updateDbItemTotal(itemId: String, total: Double): Unit = withContext(Dispatchers.IO) {
         supabaseClient.postgrest["DbItem"]
             .update({

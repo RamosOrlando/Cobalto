@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircleOutline
@@ -11,8 +12,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -26,7 +29,12 @@ import com.cobalto.core.presentation.components.SwipeToRevealDeleteBox
 import com.cobalto.core.presentation.theme.IndustrialShapes
 import com.cobalto.features.apu.domain.model.ApuCategorySection
 import com.cobalto.features.apu.domain.model.ApuResourceItem
+import kotlin.math.abs
+import kotlin.math.round
 import kotlin.math.roundToInt
+
+private val ApuQuantityRegex = Regex("^\\d*\\.?\\d*$")
+private const val MAX_QUANTITY_INPUT_LENGTH = 12
 
 @Composable
 internal fun ApuTableHeaderRow() {
@@ -148,7 +156,21 @@ internal fun ApuResourceRow(
     swipeEnabled: Boolean = true,
     dragHandleModifier: Modifier = Modifier,
 ) {
-    var qtyText by remember(item.quantity) { mutableStateOf(item.quantity.toString()) }
+    val focusManager = LocalFocusManager.current
+    val resourceKey = item.code ?: "${item.sectionId}_${item.description}"
+    var qtyText by remember(resourceKey) { mutableStateOf(formatApuQuantity(item.quantity)) }
+    var lastCommittedQty by remember(resourceKey) { mutableDoubleStateOf(item.quantity) }
+    var isFocused by remember(resourceKey) { mutableStateOf(false) }
+
+    LaunchedEffect(item.quantity, isFocused) {
+        if (!isFocused) {
+            lastCommittedQty = item.quantity
+            val formatted = formatApuQuantity(item.quantity)
+            if (qtyText != formatted) {
+                qtyText = formatted
+            }
+        }
+    }
 
     SwipeToRevealDeleteBox(
         onDelete = onDelete,
@@ -190,10 +212,12 @@ internal fun ApuResourceRow(
             ) {
                 BasicTextField(
                     value = qtyText,
-                    onValueChange = { input ->
-                        if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
-                            qtyText = input
-                            val parsed = input.toDoubleOrNull() ?: 0.0
+                    onValueChange = { rawInput ->
+                        val sanitized = sanitizeNumericInput(rawInput) ?: return@BasicTextField
+                        qtyText = sanitized
+                        val parsed = sanitized.toDoubleOrNull() ?: 0.0
+                        if (parsed != lastCommittedQty) {
+                            lastCommittedQty = parsed
                             onQuantityChange(parsed)
                         }
                     },
@@ -210,18 +234,29 @@ internal fun ApuResourceRow(
                         keyboardType = KeyboardType.Decimal,
                         imeAction = ImeAction.Done
                     ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { focusManager.clearFocus() }
+                    ),
                     decorationBox = { innerTextField ->
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(32.dp)
                                 .background(
-                                    color = MaterialTheme.colorScheme.surface,
+                                    color = if (isFocused) {
+                                        MaterialTheme.colorScheme.surfaceContainerLowest
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    },
                                     shape = IndustrialShapes.small
                                 )
                                 .border(
-                                    width = 1.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    width = if (isFocused) 1.5.dp else 1.dp,
+                                    color = if (isFocused) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
                                     shape = IndustrialShapes.small
                                 )
                                 .padding(horizontal = 4.dp),
@@ -230,7 +265,15 @@ internal fun ApuResourceRow(
                             innerTextField()
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            val wasFocused = isFocused
+                            isFocused = focusState.isFocused
+                            if (wasFocused && !focusState.isFocused) {
+                                qtyText = formatApuQuantity(lastCommittedQty)
+                            }
+                        }
                 )
             }
 
@@ -295,4 +338,39 @@ internal fun ApuGrandTotalRow(grandTotal: Double) {
 internal fun formatApuNumber(value: Double): String {
     val rounded = (value * 100.0).roundToInt() / 100.0
     return rounded.toString()
+}
+
+internal fun formatApuQuantity(value: Double): String {
+    if (!value.isFinite() || value == 0.0) return "0"
+    val asLong = value.toLong()
+    if (value == asLong.toDouble()) return asLong.toString()
+    val raw = value.toString()
+    return if (raw.contains('E', ignoreCase = true)) {
+        val scaled = round(value * 1_000_000.0).toLong()
+        val intPart = scaled / 1_000_000L
+        val fracPart = abs(scaled % 1_000_000L)
+            .toString()
+            .padStart(6, '0')
+            .trimEnd('0')
+        if (fracPart.isEmpty()) intPart.toString() else "$intPart.$fracPart"
+    } else {
+        raw.trimEnd('0').trimEnd('.')
+    }
+}
+
+private fun sanitizeNumericInput(raw: String): String? {
+    val normalized = raw.replace(',', '.')
+    if (normalized.isEmpty()) return ""
+    if (normalized.length > MAX_QUANTITY_INPUT_LENGTH || !ApuQuantityRegex.matches(normalized)) {
+        return null
+    }
+    if (normalized.length > 1 && normalized.startsWith("0") && normalized[1] != '.') {
+        val trimmed = normalized.trimStart('0')
+        return when {
+            trimmed.isEmpty() -> "0"
+            trimmed.startsWith(".") -> "0$trimmed"
+            else -> trimmed
+        }
+    }
+    return normalized
 }

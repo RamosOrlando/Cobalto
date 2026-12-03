@@ -2,15 +2,18 @@ package com.cobalto.features.apu.presentation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -18,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cobalto.core.common.domain.model.Resource
 import com.cobalto.core.presentation.components.AdaptiveMultiAddPickerLayout
+import com.cobalto.core.presentation.components.ItemMetadataDialog
 import com.cobalto.core.presentation.components.rememberMultiAddPickerState
 import com.cobalto.core.presentation.theme.IndustrialShapes
 import com.cobalto.features.apu.domain.model.ApuCategorySection
@@ -45,10 +49,26 @@ fun ApuDetailContent(
     onAddResourceSelected: (Resource) -> Unit,
     modifier: Modifier = Modifier,
     onReorderResources: ((List<ApuResourceItem>) -> Unit)? = null,
+    onEditItemMetadata: ((name: String, code: String?, unit: String) -> Unit)? = null,
 ) {
     val resourcePickerState = rememberMultiAddPickerState<ResourceFilterType>()
+    var showEditMetadataDialog by remember { mutableStateOf(value = false) }
     val existingResourceIds = remember(apuSections) {
         apuSections.asSequence().flatMap { it.items }.mapNotNull { it.code }.toSet()
+    }
+
+    if (showEditMetadataDialog && (onEditItemMetadata != null)) {
+        ItemMetadataDialog(
+            dialogTitle = "Editar Ítem",
+            initialName = title,
+            initialCode = code,
+            initialUnit = unit,
+            onDismiss = { showEditMetadataDialog = false },
+            onConfirm = { newName, newCode, newUnit ->
+                onEditItemMetadata(newName, newCode, newUnit)
+                showEditMetadataDialog = false
+            },
+        )
     }
 
     Scaffold(
@@ -80,21 +100,49 @@ fun ApuDetailContent(
 
                     Spacer(modifier = Modifier.width(6.dp))
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (!code.isNullOrBlank()) "Código: $code | Unidad: $unit" else "Unidad: $unit",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
-                        )
+                    val isMetadataEditable = onEditItemMetadata != null
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(IndustrialShapes.small)
+                            .then(
+                                if (isMetadataEditable) {
+                                    Modifier.clickable { showEditMetadataDialog = true }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (!code.isNullOrBlank()) "Código: $code | Unidad: $unit" else "Unidad: $unit",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (isMetadataEditable) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Editar datos del ítem",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

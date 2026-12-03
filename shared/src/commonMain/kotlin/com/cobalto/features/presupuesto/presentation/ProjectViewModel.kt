@@ -2,6 +2,7 @@ package com.cobalto.features.presupuesto.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cobalto.core.domain.util.ItemMetadataValidator
 import com.cobalto.features.apu.domain.util.ApuCalculator
 import com.cobalto.features.db.domain.model.DbItem
 import com.cobalto.features.db.domain.model.DbSubItem
@@ -13,6 +14,7 @@ import com.cobalto.features.presupuesto.domain.model.Project
 import com.cobalto.features.presupuesto.domain.model.ProjectModule
 import com.cobalto.features.presupuesto.domain.repository.ProjectRepository
 import com.cobalto.features.resource.domain.repository.ResourceRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +30,8 @@ class ProjectViewModel(
     private val resourceRepository: ResourceRepository,
     private val decimalFormatRepository: DecimalFormatRepository,
 ) : ViewModel() {
+
+    private val pendingResourcePriceJobs = mutableMapOf<String, Job>()
 
     init {
         refreshDbData()
@@ -151,13 +155,15 @@ class ProjectViewModel(
         dbId: String? = null,
         imagePath: String? = null
     ) {
+        val valid = ItemMetadataValidator.validateAndTrim(name, code, unit).data ?: return
+
         viewModelScope.launch {
             projectRepository.addItem(
                 projectId = projectId,
                 moduleId = moduleId,
-                code = code,
-                name = name,
-                unit = unit,
+                code = valid.code,
+                name = valid.name,
+                unit = valid.unit,
                 quantity = quantity,
                 unitPrice = unitPrice,
                 dbId = dbId,
@@ -219,6 +225,19 @@ class ProjectViewModel(
         return projectRepository.getApuResourcesForProjectItem(projectId, itemId)
     }
 
+    fun getProjectResourcesSummary(projectId: String): Flow<List<com.cobalto.features.apu.domain.model.ResourceSummaryItem>> {
+        return projectRepository.getProjectResourcesSummary(projectId)
+    }
+
+    fun updateProjectResourceUnitPrice(projectId: String, resourceId: String, unitPrice: Double) {
+        val jobKey = "${projectId}_${resourceId}"
+        pendingResourcePriceJobs[jobKey]?.cancel()
+        pendingResourcePriceJobs[jobKey] = viewModelScope.launch {
+            projectRepository.updateProjectResourceUnitPrice(projectId, resourceId, unitPrice)
+            pendingResourcePriceJobs.remove(jobKey)
+        }
+    }
+
     fun addResourceToProjectItem(projectId: String, itemId: String, resourceId: String, quantity: Double) {
         viewModelScope.launch {
             projectRepository.addResourceToProjectItem(projectId, itemId, resourceId, quantity)
@@ -240,6 +259,24 @@ class ProjectViewModel(
     fun refreshResources() {
         viewModelScope.launch {
             runCatching { resourceRepository.refreshResources() }
+        }
+    }
+
+    fun getProjectItemById(projectId: String, itemId: String): Flow<com.cobalto.features.presupuesto.domain.model.ProjectItem?> {
+        return projectRepository.getProjectItemById(projectId, itemId)
+    }
+
+    fun updateProjectItemDetails(
+        projectId: String,
+        itemId: String,
+        name: String,
+        code: String?,
+        unit: String
+    ) {
+        val valid = ItemMetadataValidator.validateAndTrim(name, code, unit).data ?: return
+
+        viewModelScope.launch {
+            projectRepository.updateItemDetails(projectId, itemId, valid.name, valid.code, valid.unit)
         }
     }
 

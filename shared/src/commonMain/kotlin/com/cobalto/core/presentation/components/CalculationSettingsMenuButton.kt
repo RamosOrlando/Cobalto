@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.cobalto.features.apu.domain.model.ResourceFilterType
+import com.cobalto.features.apu.domain.model.ResourceSummaryItem
 import com.cobalto.features.decimal_format.domain.model.DecimalFormat
 import com.cobalto.features.decimal_format.presentation.DecimalFormatDialog
 import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
@@ -33,6 +35,7 @@ import com.cobalto.features.incidence_format.presentation.IncidenceFormatDialog
  * Botón reutilizable de configuración (ícono de engranaje) con menú desplegable para:
  * - Parámetros de cálculo ([IncidenceFormatDialog])
  * - Número de decimales ([DecimalFormatDialog])
+ * - Resumen de Materiales, Mano de Obra y Equipo ([ResourceSummaryDialog])
  *
  * Cada pantalla inyecta su propia fuente de datos y callback de guardado
  * (p. ej. tabla global `IncidenceFormat` en Base de datos vs tabla `ProjectIncidenceFormat` en Presupuesto).
@@ -44,6 +47,9 @@ fun CalculationSettingsMenuButton(
     decimalFormats: List<DecimalFormat>,
     onSaveDecimalFormats: (List<DecimalFormat>) -> Unit,
     modifier: Modifier = Modifier,
+    resourcesSummary: List<ResourceSummaryItem> = emptyList(),
+    showQuantityAndSubtotal: Boolean = false,
+    onResourceUnitPriceChange: ((ResourceSummaryItem, Double) -> Unit)? = null,
     buttonSize: Dp = 36.dp,
     iconSize: Dp = 20.dp,
     contentDescription: String = "Configuraciones",
@@ -51,6 +57,7 @@ fun CalculationSettingsMenuButton(
     var showSettingsMenu by remember { mutableStateOf(value = false) }
     var showIncidenceFormatDialog by remember { mutableStateOf(value = false) }
     var showDecimalFormatDialog by remember { mutableStateOf(value = false) }
+    var selectedResourceCategory by remember { mutableStateOf<ResourceFilterType?>(null) }
 
     Box(modifier = modifier) {
         IconButton(
@@ -116,6 +123,34 @@ fun CalculationSettingsMenuButton(
                     showDecimalFormatDialog = true
                 },
             )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 4.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+
+            ResourceFilterType.entries.forEach { category ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = category.displayTitle(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = category.categoryIcon(),
+                            contentDescription = null,
+                            tint = category.categoryTint(),
+                        )
+                    },
+                    onClick = {
+                        showSettingsMenu = false
+                        selectedResourceCategory = category
+                    },
+                )
+            }
         }
     }
 
@@ -132,6 +167,19 @@ fun CalculationSettingsMenuButton(
             initialFormats = decimalFormats,
             onDismiss = { showDecimalFormatDialog = false },
             onSave = onSaveDecimalFormats,
+        )
+    }
+
+    selectedResourceCategory?.let { category ->
+        val filteredResources = remember(resourcesSummary, category) {
+            resourcesSummary.filter { it.type == category }
+        }
+        ResourceSummaryDialog(
+            category = category,
+            resources = filteredResources,
+            showQuantityAndSubtotal = showQuantityAndSubtotal,
+            onDismiss = { selectedResourceCategory = null },
+            onUnitPriceChange = onResourceUnitPriceChange,
         )
     }
 }

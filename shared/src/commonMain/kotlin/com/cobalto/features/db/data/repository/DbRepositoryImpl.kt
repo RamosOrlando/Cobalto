@@ -13,6 +13,8 @@ import com.cobalto.features.db.domain.model.DbItemResource
 import com.cobalto.features.db.domain.model.DbSubItem
 import com.cobalto.features.db.domain.repository.DbRepository
 import com.cobalto.features.apu.domain.model.ApuResourceItem
+import com.cobalto.features.apu.domain.model.ResourceFilterType
+import com.cobalto.features.apu.domain.model.ResourceSummaryItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -54,15 +56,16 @@ class DbRepositoryImpl(
         }
     }
 
+    override fun getDbItemById(itemId: String): Flow<DbSubItem?> {
+        return dbItemDao.getItemById(itemId).map { it?.toDomain() }
+    }
+
     override suspend fun syncDbItems(dbId: String) {
         runCatching {
             val remoteItems = remoteDataSource.getDbItems(dbId)
-            dbItemDao.clearForDb(dbId)
-            if (remoteItems.isNotEmpty()) {
-                dbItemDao.insertItems(remoteItems.map { it.toEntity() })
-                remoteItems.forEach { subItem ->
-                    runCatching { syncDbItemResources(subItem.itemId) }
-                }
+            dbItemDao.replaceItemsForDb(dbId, remoteItems.map { it.toEntity() })
+            remoteItems.forEach { subItem ->
+                runCatching { syncDbItemResources(subItem.itemId) }
             }
         }
     }
@@ -70,6 +73,21 @@ class DbRepositoryImpl(
     override fun getApuResourcesForDbItem(itemId: String): Flow<List<ApuResourceItem>> {
         return dbItemResourceDao.getResourcesForDbItem(itemId).map { list ->
             list.map { it.toApuResourceItem() }
+        }
+    }
+
+    override fun getResourcesForDb(dbId: String): Flow<List<ResourceSummaryItem>> {
+        return dbItemResourceDao.getResourcesForDb(dbId).map { rows ->
+            rows.map { row ->
+                ResourceSummaryItem(
+                    resourceId = row.resourceId,
+                    name = row.name,
+                    unit = row.unit,
+                    unitPrice = row.unitPrice,
+                    type = ResourceFilterType.fromSectionId(row.sectionId),
+                    totalQuantity = null,
+                )
+            }
         }
     }
 
@@ -82,14 +100,25 @@ class DbRepositoryImpl(
     override suspend fun syncDbItemResources(itemId: String) {
         runCatching {
             val remoteResources = remoteDataSource.getDbItemResources(itemId)
-            dbItemResourceDao.clearForDbItem(itemId)
-            if (remoteResources.isNotEmpty()) {
-                dbItemResourceDao.insertDbItemResources(remoteResources.map { it.toEntity() })
-            }
+            dbItemResourceDao.replaceResourcesForDbItem(itemId, remoteResources.map { it.toEntity() })
         }
     }
 
     override suspend fun addResourceToDbItem(itemId: String, resourceId: String, quantity: Double) {
+        updateResourceQuantityLocally(itemId, resourceId, quantity)
+        syncResourceQuantityToRemote(itemId, resourceId, quantity)
+    }
+
+    override suspend fun updateResourceQuantityLocally(itemId: String, resourceId: String, quantity: Double) {
+        val itemResource = DbItemResource(
+            itemId = itemId,
+            resourceId = resourceId,
+            quantity = quantity
+        )
+        dbItemResourceDao.insertDbItemResource(itemResource.toEntity())
+    }
+
+    override suspend fun syncResourceQuantityToRemote(itemId: String, resourceId: String, quantity: Double) {
         val itemResource = DbItemResource(
             itemId = itemId,
             resourceId = resourceId,
@@ -98,14 +127,13 @@ class DbRepositoryImpl(
         runCatching {
             remoteDataSource.insertDbItemResource(itemResource)
         }
-        dbItemResourceDao.insertDbItemResource(itemResource.toEntity())
     }
 
     override suspend fun deleteResourceFromDbItem(itemId: String, resourceId: String) {
+        dbItemResourceDao.deleteDbItemResource(itemId, resourceId)
         runCatching {
             remoteDataSource.deleteDbItemResource(itemId, resourceId)
         }
-        dbItemResourceDao.deleteDbItemResource(itemId, resourceId)
     }
 
     override suspend fun addDbItem(dbId: String, name: String, code: String?, unit: String) {
@@ -124,11 +152,29 @@ class DbRepositoryImpl(
         dbItemDao.insertItems(listOf(item.toEntity()))
     }
 
+    override suspend fun updateDbItemDetails(itemId: String, name: String, code: String?, unit: String) {
+        val normalizedName = name.trim()
+        val normalizedCode = code?.trim()?.ifBlank { null }
+        val normalizedUnit = unit.trim().ifBlank { "unid" }
+        dbItemDao.updateItemDetails(itemId, normalizedName, normalizedCode, normalizedUnit)
+        runCatching {
+            remoteDataSource.updateDbItemDetails(itemId, normalizedName, normalizedCode, normalizedUnit)
+        }
+    }
+
     override suspend fun updateDbItemTotal(itemId: String, total: Double) {
+        updateDbItemTotalLocally(itemId, total)
+        syncDbItemTotalToRemote(itemId, total)
+    }
+
+    override suspend fun updateDbItemTotalLocally(itemId: String, total: Double) {
+        dbItemDao.updateItemTotal(itemId, total)
+    }
+
+    override suspend fun syncDbItemTotalToRemote(itemId: String, total: Double) {
         runCatching {
             remoteDataSource.updateDbItemTotal(itemId, total)
         }
-        dbItemDao.updateItemTotal(itemId, total)
     }
 }
 

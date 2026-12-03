@@ -3,16 +3,20 @@ package com.cobalto.features.db.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cobalto.core.database.db_item_resource.DbItemResourceCounts
+import com.cobalto.core.domain.util.ItemMetadataValidator
 import com.cobalto.features.db.domain.model.DbItem
 import com.cobalto.features.db.domain.model.DbSubItem
 import com.cobalto.features.db.domain.repository.DbRepository
 import com.cobalto.features.decimal_format.domain.model.DecimalFormat
 import com.cobalto.features.decimal_format.domain.repository.DecimalFormatRepository
 import com.cobalto.features.apu.domain.model.ApuResourceItem
+import com.cobalto.features.apu.domain.model.ResourceSummaryItem
 import com.cobalto.features.apu.domain.util.ApuCalculator
 import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
 import com.cobalto.features.incidence_format.domain.repository.IncidenceFormatRepository
 import com.cobalto.features.resource.domain.repository.ResourceRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +47,9 @@ class DbViewModel(
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val pendingResourceSyncJobs = mutableMapOf<String, Job>()
+    private val pendingTotalSyncJobs = mutableMapOf<String, Job>()
 
     val uiState: StateFlow<DbUiState> = repository.getDbs()
         .combine(_searchQuery) { dbs, query ->
@@ -116,11 +123,20 @@ class DbViewModel(
         }
     }
 
+    fun getIncidenceFormatsFlow(): Flow<List<IncidenceFormat>> {
+        return incidenceFormatRepository.getIncidenceFormatsFlow()
+    }
+
     fun getApuResourcesForDbItem(itemId: String): Flow<List<ApuResourceItem>> {
         return repository.getApuResourcesForDbItem(itemId)
     }
 
+    fun getResourcesForDb(dbId: String): Flow<List<ResourceSummaryItem>> {
+        return repository.getResourcesForDb(dbId)
+    }
+
     fun syncDbItemResources(itemId: String) {
+        if (pendingResourceSyncJobs.keys.any { it.startsWith("${itemId}_") }) return
         viewModelScope.launch {
             repository.syncDbItemResources(itemId)
         }
@@ -129,24 +145,80 @@ class DbViewModel(
     fun addResourceToDbItem(itemId: String, resourceId: String, quantity: Double = 1.0) {
         viewModelScope.launch {
             repository.addResourceToDbItem(itemId, resourceId, quantity)
+            recalculateDbItemTotal(itemId)
+        }
+    }
+
+    fun updateResourceQuantity(itemId: String, resourceId: String, quantity: Double) {
+        viewModelScope.launch {
+            repository.updateResourceQuantityLocally(itemId, resourceId, quantity)
+            recalculateDbItemTotal(itemId)
+        }
+        val syncKey = "${itemId}_${resourceId}"
+        pendingResourceSyncJobs[syncKey]?.cancel()
+        pendingResourceSyncJobs[syncKey] = viewModelScope.launch {
+            delay(REMOTE_SYNC_DEBOUNCE_MS)
+            repository.syncResourceQuantityToRemote(itemId, resourceId, quantity)
+            pendingResourceSyncJobs.remove(syncKey)
         }
     }
 
     fun deleteResourceFromDbItem(itemId: String, resourceId: String) {
+        val syncKey = "${itemId}_${resourceId}"
+        pendingResourceSyncJobs.remove(syncKey)?.cancel()
         viewModelScope.launch {
             repository.deleteResourceFromDbItem(itemId, resourceId)
+            recalculateDbItemTotal(itemId)
         }
     }
 
+    fun getDbItemById(itemId: String): Flow<DbSubItem?> {
+        return repository.getDbItemById(itemId)
+    }
+
     fun addDbItem(dbId: String, name: String, code: String?, unit: String) {
+        val valid = ItemMetadataValidator.validateAndTrim(name, code, unit).data ?: return
+
         viewModelScope.launch {
-            repository.addDbItem(dbId, name, code, unit)
+            repository.addDbItem(dbId, valid.name, valid.code, valid.unit)
+        }
+    }
+
+    fun updateDbItemDetails(itemId: String, name: String, code: String?, unit: String) {
+        val valid = ItemMetadataValidator.validateAndTrim(name, code, unit).data ?: return
+
+        viewModelScope.launch {
+            repository.updateDbItemDetails(itemId, valid.name, valid.code, valid.unit)
         }
     }
 
     fun updateDbItemTotal(itemId: String, total: Double) {
-        viewModelScope.launch {
-            repository.updateDbItemTotal(itemId, total)
+        val previousJob = pendingTotalSyncJobs[itemId]
+        previousJob?.cancel()
+        val currentJob = viewModelScope.launch {
+            try {
+                previousJob?.join()
+                repository.updateDbItemTotalLocally(itemId, total)
+                delay(REMOTE_SYNC_DEBOUNCE_MS)
+                repository.syncDbItemTotalToRemote(itemId, total)
+            } finally {
+                if (pendingTotalSyncJobs[itemId] === coroutineContext[Job]) {
+                    pendingTotalSyncJobs.remove(itemId)
+                }
+            }
+        }
+        pendingTotalSyncJobs[itemId] = currentJob
+    }
+
+    private suspend fun recalculateDbItemTotal(itemId: String) {
+        runCatching {
+            val resources = repository.getApuResourcesForDbItem(itemId).first()
+            val incidences = incidenceFormatRepository.getIncidenceFormatsFlow().first()
+            val calculation = ApuCalculator.calculate(
+                resources = resources,
+                incidenceFormats = incidences
+            )
+            updateDbItemTotal(itemId, calculation.grandTotal)
         }
     }
 
@@ -193,5 +265,9 @@ class DbViewModel(
                 repository.updateDbItemTotal(subItem.itemId, calculation.grandTotal)
             }
         }
+    }
+
+    private companion object {
+        const val REMOTE_SYNC_DEBOUNCE_MS = 600L
     }
 }

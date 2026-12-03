@@ -13,6 +13,9 @@ interface ProjectItemDao {
     @Query("SELECT * FROM ProjectItem WHERE moduleId = :moduleId ORDER BY orderIndex ASC, itemId ASC")
     fun getItemsForModule(moduleId: String): Flow<List<ProjectItemEntity>>
 
+    @Query("SELECT * FROM ProjectItem WHERE itemId = :itemId LIMIT 1")
+    fun getItemById(itemId: String): Flow<ProjectItemEntity?>
+
     @Query("SELECT COUNT(*) FROM ProjectItem")
     fun getItemCount(): Flow<Int>
 
@@ -28,8 +31,14 @@ interface ProjectItemDao {
     @Upsert
     suspend fun insertItems(items: List<ProjectItemEntity>)
 
+    @Query("UPDATE ProjectItem SET name = :name, Code = :code, unit = :unit WHERE itemId = :itemId")
+    suspend fun updateItemDetails(itemId: String, name: String, code: String?, unit: String)
+
     @Query("UPDATE ProjectItem SET quantity = :quantity, unitPrice = :unitPrice, totalAmount = :quantity * :unitPrice WHERE itemId = :itemId")
     suspend fun updateItemQuantityAndPrice(itemId: String, quantity: Double, unitPrice: Double)
+
+    @Query("UPDATE ProjectItem SET unitPrice = :unitPrice, totalAmount = quantity * :unitPrice WHERE itemId = :itemId")
+    suspend fun updateItemUnitPrice(itemId: String, unitPrice: Double)
 
     @Query("DELETE FROM ProjectItem WHERE itemId = :itemId")
     suspend fun deleteItem(itemId: String)

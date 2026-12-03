@@ -13,5 +13,6 @@ interface DbRemoteDataSource {
     suspend fun insertDbItemResource(itemResource: DbItemResource)
     suspend fun deleteDbItemResource(itemId: String, resourceId: String)
     suspend fun insertDbItem(dbItem: DbSubItem)
+    suspend fun updateDbItemDetails(itemId: String, name: String, code: String?, unit: String)
     suspend fun updateDbItemTotal(itemId: String, total: Double)
 }

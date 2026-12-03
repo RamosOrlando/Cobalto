@@ -2,6 +2,7 @@ package com.cobalto.core.database.resource
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -91,4 +92,10 @@ interface ResourceDao {
         WHERE EXISTS (SELECT 1 FROM PriceHistory WHERE resourceId = Resource.resourceId)
     """)
     suspend fun syncAllResourcesCurrentPricesFromHistory()
+
+    @Transaction
+    suspend fun insertResourcesAndSyncPrices(resources: List<ResourceEntity>) {
+        insertResources(resources)
+        syncAllResourcesCurrentPricesFromHistory()
+    }
 }

@@ -26,6 +26,7 @@ import coil3.compose.SubcomposeAsyncImage
 import com.cobalto.core.database.db_item_resource.DbItemResourceCounts
 import com.cobalto.core.presentation.components.CalculationSettingsMenuButton
 import com.cobalto.core.presentation.components.ExpandableTopAppBarSearch
+import com.cobalto.core.presentation.components.ItemMetadataDialog
 import com.cobalto.core.presentation.components.LazyColumnFastScroller
 import com.cobalto.core.presentation.theme.*
 import com.cobalto.features.db.domain.model.DbItem
@@ -48,6 +49,9 @@ fun DbItemsScreen(
     val resourceCountsMap by viewModel.resourceCountsMap.collectAsState()
     val decimalFormats by viewModel.decimalFormats.collectAsState()
     val incidenceFormats by viewModel.incidenceFormats.collectAsState()
+    val dbResources by remember(db.dbId) {
+        viewModel.getResourcesForDb(db.dbId)
+    }.collectAsState(initial = emptyList())
 
     LaunchedEffect(db.dbId) {
         viewModel.syncItemsForDb(db.dbId)
@@ -152,6 +156,8 @@ fun DbItemsScreen(
                             onSaveDecimalFormats = { updatedList ->
                                 viewModel.saveDecimalFormatsLocally(updatedList)
                             },
+                            resourcesSummary = dbResources,
+                            showQuantityAndSubtotal = false,
                         )
                     }
                 }
@@ -237,7 +243,9 @@ fun DbItemsScreen(
             }
 
             if (showCreateItemDialog) {
-                CreateDbItemDialog(
+                ItemMetadataDialog(
+                    dialogTitle = "Crear Nuevo Ítem",
+                    initialUnit = "",
                     onDismiss = { showCreateItemDialog = false },
                     onConfirm = { name, code, unit ->
                         viewModel.addDbItem(
@@ -252,80 +260,6 @@ fun DbItemsScreen(
             }
         }
     }
-}
-
-@Composable
-fun CreateDbItemDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, code: String?, unit: String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var unit by remember { mutableStateOf("unid") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Crear Nuevo Ítem",
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleLarge
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nombre del Ítem *") },
-                    placeholder = { Text("Ej: Excavación manual en terreno semiduro") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = IndustrialShapes.small
-                )
-
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    label = { Text("Código (Opcional)") },
-                    placeholder = { Text("Ej: EXT-001") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = IndustrialShapes.small
-                )
-
-                OutlinedTextField(
-                    value = unit,
-                    onValueChange = { unit = it },
-                    label = { Text("Unidad de Medida *") },
-                    placeholder = { Text("Ej: m3, m2, unid") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = IndustrialShapes.small
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (name.isNotBlank()) {
-                        onConfirm(name.trim(), code.trim().ifBlank { null }, unit.trim())
-                    }
-                },
-                enabled = name.isNotBlank()
-            ) {
-                Text("Guardar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        }
-    )
 }
 
 @Composable

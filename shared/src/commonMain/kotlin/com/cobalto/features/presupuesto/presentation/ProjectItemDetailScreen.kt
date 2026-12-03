@@ -15,6 +15,11 @@ fun ProjectItemDetailScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val liveItem by remember(project.projectId, item.itemId) {
+        viewModel.getProjectItemById(project.projectId, item.itemId)
+    }.collectAsState(initial = item)
+    val currentItem = liveItem ?: item
+
     val resources by remember(project.projectId, item.itemId) {
         viewModel.getApuResourcesForProjectItem(project.projectId, item.itemId)
     }.collectAsState(initial = emptyList())
@@ -27,30 +32,30 @@ fun ProjectItemDetailScreen(
         viewModel.refreshResources()
     }
 
-    val calculation = remember(resources, incidenceFormats, item.unitPrice) {
+    val calculation = remember(resources, incidenceFormats, currentItem.unitPrice) {
         ApuCalculator.calculate(
             resources = resources,
             incidenceFormats = incidenceFormats,
             sortByOrderIndex = true,
-            fallbackTotal = item.unitPrice
+            fallbackTotal = currentItem.unitPrice
         )
     }
 
     LaunchedEffect(calculation.grandTotal) {
-        if (calculation.grandTotal >= 0.0 && calculation.grandTotal != item.unitPrice) {
+        if (calculation.grandTotal >= 0.0 && calculation.grandTotal != currentItem.unitPrice) {
             viewModel.updateProjectItemUnitPrice(
                 projectId = project.projectId,
-                itemId = item.itemId,
-                quantity = item.quantity,
+                itemId = currentItem.itemId,
+                quantity = currentItem.quantity,
                 unitPrice = calculation.grandTotal
             )
         }
     }
 
     ApuDetailContent(
-        title = item.name,
-        code = item.code,
-        unit = item.unit,
+        title = currentItem.name,
+        code = currentItem.code,
+        unit = currentItem.unit,
         apuSections = calculation.sections,
         evaluatedIncidences = calculation.evaluatedIncidences,
         grandTotal = calculation.grandTotal,
@@ -59,7 +64,7 @@ fun ProjectItemDetailScreen(
             if (!resourceItem.code.isNullOrEmpty()) {
                 viewModel.addResourceToProjectItem(
                     projectId = project.projectId,
-                    itemId = item.itemId,
+                    itemId = currentItem.itemId,
                     resourceId = resourceItem.code,
                     quantity = newQty
                 )
@@ -69,7 +74,7 @@ fun ProjectItemDetailScreen(
             if (!resourceItem.code.isNullOrEmpty()) {
                 viewModel.deleteResourceFromProjectItem(
                     projectId = project.projectId,
-                    itemId = item.itemId,
+                    itemId = currentItem.itemId,
                     resourceId = resourceItem.code
                 )
             }
@@ -77,7 +82,7 @@ fun ProjectItemDetailScreen(
         onAddResourceSelected = { resource ->
             viewModel.addResourceToProjectItem(
                 projectId = project.projectId,
-                itemId = item.itemId,
+                itemId = currentItem.itemId,
                 resourceId = resource.resourceId,
                 quantity = 1.0
             )
@@ -87,10 +92,19 @@ fun ProjectItemDetailScreen(
             if (reorderedResourceIds.isNotEmpty()) {
                 viewModel.reorderProjectItemResources(
                     projectId = project.projectId,
-                    itemId = item.itemId,
+                    itemId = currentItem.itemId,
                     reorderedResourceIds = reorderedResourceIds
                 )
             }
+        },
+        onEditItemMetadata = { newName, newCode, newUnit ->
+            viewModel.updateProjectItemDetails(
+                projectId = project.projectId,
+                itemId = currentItem.itemId,
+                name = newName,
+                code = newCode,
+                unit = newUnit
+            )
         },
         modifier = modifier
     )

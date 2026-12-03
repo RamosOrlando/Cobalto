@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import com.cobalto.features.apu.domain.util.ApuCalculator
 import com.cobalto.features.apu.presentation.ApuDetailContent
 import com.cobalto.features.db.domain.model.DbSubItem
+import kotlin.math.abs
 
 @Composable
 fun DbItemDetailScreen(
@@ -13,42 +14,56 @@ fun DbItemDetailScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val resources by remember(item.itemId) {
-        viewModel.getApuResourcesForDbItem(item.itemId)
-    }.collectAsState(initial = emptyList())
+    val liveItem by remember(item.itemId) {
+        viewModel.getDbItemById(item.itemId)
+    }.collectAsState(initial = item)
+    val currentItem = liveItem ?: item
 
-    val incidenceFormats by viewModel.incidenceFormats.collectAsState()
+    val loadedResources by remember(item.itemId) {
+        viewModel.getApuResourcesForDbItem(item.itemId)
+    }.collectAsState(initial = null)
+
+    val loadedIncidenceFormats by remember {
+        viewModel.getIncidenceFormatsFlow()
+    }.collectAsState(initial = null)
 
     LaunchedEffect(item.itemId) {
         viewModel.refreshResources()
         viewModel.syncDbItemResources(item.itemId)
     }
 
-    val calculation = remember(resources, incidenceFormats) {
+    val isCalculationReady = loadedResources != null && loadedIncidenceFormats != null
+    val resources = loadedResources.orEmpty()
+    val incidenceFormats = loadedIncidenceFormats.orEmpty()
+
+    val calculation = remember(resources, incidenceFormats, isCalculationReady, currentItem.total) {
         ApuCalculator.calculate(
             resources = resources,
-            incidenceFormats = incidenceFormats
+            incidenceFormats = incidenceFormats,
+            fallbackTotal = if (isCalculationReady) null else currentItem.total
         )
     }
 
-    LaunchedEffect(calculation.grandTotal) {
-        if (calculation.grandTotal >= 0.0) {
-            viewModel.updateDbItemTotal(item.itemId, calculation.grandTotal)
+    LaunchedEffect(isCalculationReady, calculation.grandTotal) {
+        if (!isCalculationReady) return@LaunchedEffect
+        val storedTotal = currentItem.total
+        if (storedTotal == null || abs(calculation.grandTotal - storedTotal) > 0.0001) {
+            viewModel.updateDbItemTotal(currentItem.itemId, calculation.grandTotal)
         }
     }
 
     ApuDetailContent(
-        title = item.name,
-        code = item.code,
-        unit = item.unit,
+        title = currentItem.name,
+        code = currentItem.code,
+        unit = currentItem.unit,
         apuSections = calculation.sections,
         evaluatedIncidences = calculation.evaluatedIncidences,
         grandTotal = calculation.grandTotal,
         onBackClick = onBackClick,
         onQuantityChange = { resourceItem, newQty ->
             if (!resourceItem.code.isNullOrEmpty()) {
-                viewModel.addResourceToDbItem(
-                    itemId = item.itemId,
+                viewModel.updateResourceQuantity(
+                    itemId = currentItem.itemId,
                     resourceId = resourceItem.code,
                     quantity = newQty
                 )
@@ -57,16 +72,24 @@ fun DbItemDetailScreen(
         onDeleteResource = { resourceItem ->
             if (!resourceItem.code.isNullOrEmpty()) {
                 viewModel.deleteResourceFromDbItem(
-                    itemId = item.itemId,
+                    itemId = currentItem.itemId,
                     resourceId = resourceItem.code
                 )
             }
         },
         onAddResourceSelected = { resource ->
             viewModel.addResourceToDbItem(
-                itemId = item.itemId,
+                itemId = currentItem.itemId,
                 resourceId = resource.resourceId,
                 quantity = 1.0
+            )
+        },
+        onEditItemMetadata = { newName, newCode, newUnit ->
+            viewModel.updateDbItemDetails(
+                itemId = currentItem.itemId,
+                name = newName,
+                code = newCode,
+                unit = newUnit
             )
         },
         modifier = modifier

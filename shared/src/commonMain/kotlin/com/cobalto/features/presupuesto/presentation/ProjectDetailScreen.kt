@@ -71,6 +71,9 @@ fun ProjectDetailScreen(
     val modules by viewModel.getModulesForProject(project.projectId).collectAsState(initial = emptyList())
     val projectTotal by viewModel.getProjectTotalAmount(project.projectId).collectAsState(initial = 0.0)
     val projectIncidences by viewModel.getProjectIncidenceFormats(project.projectId).collectAsState(initial = emptyList())
+    val projectResources by remember(project.projectId) {
+        viewModel.getProjectResourcesSummary(project.projectId)
+    }.collectAsState(initial = emptyList())
     val decimalFormats by viewModel.decimalFormats.collectAsState()
 
     if (showAddModuleDialog) {
@@ -145,18 +148,15 @@ fun ProjectDetailScreen(
                     modifier = Modifier.weight(1f)
                 )
 
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = IndustrialShapes.small
-                ) {
-                    Text(
-                        text = "Total: ${formatDouble(projectTotal)} Bs.",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = "Total: ${formatDouble(projectTotal)} Bs.",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
 
                 Spacer(modifier = Modifier.width(4.dp))
 
@@ -168,6 +168,15 @@ fun ProjectDetailScreen(
                     decimalFormats = decimalFormats,
                     onSaveDecimalFormats = { updatedList ->
                         viewModel.saveDecimalFormatsLocally(updatedList)
+                    },
+                    resourcesSummary = projectResources,
+                    showQuantityAndSubtotal = true,
+                    onResourceUnitPriceChange = { resource, newPrice ->
+                        viewModel.updateProjectResourceUnitPrice(
+                            projectId = project.projectId,
+                            resourceId = resource.resourceId,
+                            unitPrice = newPrice,
+                        )
                     },
                     contentDescription = "Configuraciones del Proyecto",
                 )

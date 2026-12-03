@@ -15,6 +15,8 @@ import com.cobalto.core.database.project.ProjectResourceEntity
 import com.cobalto.core.database.resource.ResourceDao
 import com.cobalto.features.apu.domain.model.ApuResourceItem
 import com.cobalto.features.apu.domain.model.ResourceFilterType
+import com.cobalto.features.apu.domain.model.ResourceSummaryItem
+import com.cobalto.features.apu.domain.util.ApuCalculator
 import com.cobalto.features.db.domain.model.DbSubItem
 import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
 import com.cobalto.features.presupuesto.domain.model.Project
@@ -257,6 +259,45 @@ class ProjectRepositoryImpl(
         projectDb.projectItemDao().insertItem(entity)
     }
 
+    override fun getProjectItemById(projectId: String, itemId: String): Flow<ProjectItem?> {
+        return flow {
+            val projectDb = getProjectDatabase(projectId)
+            emitAll(
+                projectDb.projectItemDao().getItemById(itemId).map { itemEntity ->
+                    itemEntity?.let {
+                        ProjectItem(
+                            itemId = it.itemId,
+                            moduleId = it.moduleId,
+                            name = it.name,
+                            unit = it.unit,
+                            dbId = it.dbId,
+                            code = it.code,
+                            imagePath = it.imagePath,
+                            unitPrice = it.unitPrice,
+                            quantity = it.quantity,
+                            totalAmount = it.totalAmount,
+                            orderIndex = it.orderIndex
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    override suspend fun updateItemDetails(
+        projectId: String,
+        itemId: String,
+        name: String,
+        code: String?,
+        unit: String
+    ) {
+        val projectDb = getProjectDatabase(projectId)
+        val normalizedName = name.trim()
+        val normalizedCode = code?.trim()?.ifBlank { null }
+        val normalizedUnit = unit.trim().ifBlank { "unid" }
+        projectDb.projectItemDao().updateItemDetails(itemId, normalizedName, normalizedCode, normalizedUnit)
+    }
+
     override suspend fun updateItemQuantityAndPrice(projectId: String, itemId: String, quantity: Double, unitPrice: Double) {
         val projectDb = getProjectDatabase(projectId)
         projectDb.projectItemDao().updateItemQuantityAndPrice(itemId, quantity, unitPrice)
@@ -424,6 +465,84 @@ class ProjectRepositoryImpl(
                     }
                 }
             )
+        }
+    }
+
+    override fun getProjectResourcesSummary(projectId: String): Flow<List<ResourceSummaryItem>> {
+        return flow {
+            val projectDb = getProjectDatabase(projectId)
+            emitAll(
+                projectDb.projectItemResourceDao().getProjectResourcesSummary().map { rows ->
+                    rows.map { row ->
+                        ResourceSummaryItem(
+                            resourceId = row.resourceId,
+                            name = row.name,
+                            unit = row.unit,
+                            unitPrice = row.unitPrice,
+                            type = ResourceFilterType.fromSectionId(row.sectionId),
+                            totalQuantity = row.totalQuantity,
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    override suspend fun updateProjectResourceUnitPrice(
+        projectId: String,
+        resourceId: String,
+        unitPrice: Double
+    ) {
+        val projectDb = getProjectDatabase(projectId)
+        val projectResourceDao = projectDb.projectResourceDao()
+        val existingResource = projectResourceDao.getProjectResourceById(resourceId)
+        if (existingResource != null) {
+            projectResourceDao.updateProjectResourcePrice(resourceId, unitPrice)
+        } else {
+            val master = runCatching {
+                resourceDao.getResources().first().find { it.resourceId == resourceId }
+            }.getOrNull()
+            projectResourceDao.insertProjectResource(
+                ProjectResourceEntity(
+                    resourceId = resourceId,
+                    name = master?.name ?: resourceId,
+                    unit = master?.unit ?: "unid",
+                    makerId = master?.makerId ?: "",
+                    sectionId = master?.sectionId ?: "",
+                    specId = master?.specId,
+                    providerId = master?.providerId,
+                    price = unitPrice,
+                    quoteDate = master?.quoteDate
+                )
+            )
+        }
+
+        val affectedItemIds = projectDb.projectItemResourceDao().getItemIdsUsingResource(resourceId)
+        if (affectedItemIds.isEmpty()) return
+
+        val incidences = getProjectIncidenceFormats(projectId).first()
+        affectedItemIds.forEach { itemId ->
+            val itemResources = projectDb.projectItemResourceDao()
+                .getResourcesForProjectItem(itemId)
+                .first()
+                .map { res ->
+                    ApuResourceItem(
+                        code = res.resourceId,
+                        description = res.name,
+                        unit = res.unit,
+                        quantity = res.quantity,
+                        unitPrice = res.price ?: 0.0,
+                        sectionId = res.sectionId,
+                        orderIndex = res.orderIndex
+                    )
+                }
+            val calculation = ApuCalculator.calculate(
+                resources = itemResources,
+                incidenceFormats = incidences,
+                sortByOrderIndex = true,
+                fallbackTotal = null,
+            )
+            projectDb.projectItemDao().updateItemUnitPrice(itemId, calculation.grandTotal)
         }
     }
 

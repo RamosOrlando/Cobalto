@@ -47,8 +47,7 @@ class ResourceRepositoryImpl(
 
             val remoteMaterials = remoteDataSource.getResources()
             println("Fetched ${remoteMaterials.size} materials")
-            resourceDao.insertResources(remoteMaterials.map { it.toEntity() })
-            resourceDao.syncAllResourcesCurrentPricesFromHistory()
+            resourceDao.insertResourcesAndSyncPrices(remoteMaterials.map { it.toEntity() })
 
             println("refreshMaterials finished successfully")
             ResultState.Success(Unit)

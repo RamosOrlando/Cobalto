@@ -1,6 +1,7 @@
 package com.cobalto.features.presupuesto.domain.repository
 
 import com.cobalto.features.apu.domain.model.ApuResourceItem
+import com.cobalto.features.apu.domain.model.ResourceSummaryItem
 import com.cobalto.features.presupuesto.domain.model.Project
 import com.cobalto.features.presupuesto.domain.model.ProjectItem
 import com.cobalto.features.presupuesto.domain.model.ProjectModule
@@ -26,6 +27,8 @@ interface ProjectRepository {
         dbId: String? = null,
         imagePath: String? = null
     )
+    fun getProjectItemById(projectId: String, itemId: String): Flow<ProjectItem?>
+    suspend fun updateItemDetails(projectId: String, itemId: String, name: String, code: String?, unit: String)
     suspend fun updateItemQuantityAndPrice(projectId: String, itemId: String, quantity: Double, unitPrice: Double)
     suspend fun deleteItem(projectId: String, itemId: String)
     suspend fun reorderProjectItems(projectId: String, moduleId: String, reorderedItemIds: List<String>)
@@ -36,6 +39,8 @@ interface ProjectRepository {
     suspend fun saveProjectIncidenceFormats(projectId: String, formats: List<com.cobalto.features.incidence_format.domain.model.IncidenceFormat>)
 
     fun getApuResourcesForProjectItem(projectId: String, itemId: String): Flow<List<ApuResourceItem>>
+    fun getProjectResourcesSummary(projectId: String): Flow<List<ResourceSummaryItem>>
+    suspend fun updateProjectResourceUnitPrice(projectId: String, resourceId: String, unitPrice: Double)
     suspend fun addResourceToProjectItem(projectId: String, itemId: String, resourceId: String, quantity: Double)
     suspend fun deleteResourceFromProjectItem(projectId: String, itemId: String, resourceId: String)
     suspend fun reorderProjectItemResources(projectId: String, itemId: String, reorderedResourceIds: List<String>)

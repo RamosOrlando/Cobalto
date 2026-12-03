@@ -16,6 +16,15 @@ data class ProjectItemResourceWithDetails(
     val orderIndex: Int = 0
 )
 
+data class ProjectResourceSummaryRow(
+    val resourceId: String,
+    val name: String,
+    val unit: String,
+    val unitPrice: Double,
+    val totalQuantity: Double,
+    val sectionId: String? = null
+)
+
 @Dao
 interface ProjectItemResourceDao {
     @Query("""
@@ -27,8 +36,27 @@ interface ProjectItemResourceDao {
     """)
     fun getResourcesForProjectItem(itemId: String): Flow<List<ProjectItemResourceWithDetails>>
 
+    @Query("""
+        SELECT
+            pir.resourceId AS resourceId,
+            COALESCE(pr.name, pir.resourceId) AS name,
+            COALESCE(pr.unit, 'unid') AS unit,
+            COALESCE(pr.price, 0.0) AS unitPrice,
+            COALESCE(SUM(pir.quantity * pi.quantity), 0.0) AS totalQuantity,
+            pr.sectionId AS sectionId
+        FROM ProjectItemResource pir
+        INNER JOIN ProjectItem pi ON pir.itemId = pi.itemId
+        LEFT JOIN ProjectResource pr ON pir.resourceId = pr.resourceId
+        GROUP BY pir.resourceId
+        ORDER BY LOWER(COALESCE(pr.name, pir.resourceId)) ASC
+    """)
+    fun getProjectResourcesSummary(): Flow<List<ProjectResourceSummaryRow>>
+
     @Query("SELECT * FROM ProjectItemResource WHERE itemId = :itemId AND resourceId = :resourceId LIMIT 1")
     suspend fun getProjectItemResource(itemId: String, resourceId: String): ProjectItemResourceEntity?
+
+    @Query("SELECT DISTINCT itemId FROM ProjectItemResource WHERE resourceId = :resourceId")
+    suspend fun getItemIdsUsingResource(resourceId: String): List<String>
 
     @Upsert
     suspend fun insertProjectItemResources(itemResources: List<ProjectItemResourceEntity>)
