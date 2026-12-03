@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cobalto.core.common.domain.model.Resource
+import com.cobalto.core.common.util.parseDateSortKey
 import com.cobalto.core.presentation.theme.IndustrialShapes
 import com.cobalto.features.apu.domain.model.ResourceFilterType
 import com.cobalto.features.apu.presentation.ApuResourcePickerViewModel
@@ -108,7 +109,7 @@ internal fun AddResourcePanelContent(
             ) {
                 items(filteredResources, key = { it.resource.resourceId }) { item ->
                     val displayPrice = item.resource.price
-                        ?: item.prices.firstOrNull()?.priceHistory?.price
+                        ?: item.prices.maxByOrNull { parseDateSortKey(it.priceHistory.quoteDate) }?.priceHistory?.price
                         ?: 0.0
                     val isAlreadyAdded = item.resource.resourceId in existingResourceIds
 

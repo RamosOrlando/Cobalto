@@ -66,3 +66,58 @@ fun formatDateToDisplay(dateStr: String?): String {
 
     return "$day-$monthName-$year"
 }
+
+/**
+ * Convierte una fecha en formato `dd-MM-yyyy`, `dd/MM/yyyy`, `yyyy-MM-dd` o ISO-8601
+ * a una clave numérica comparable (`yyyyMMddHHmmss`) para ordenar por fecha más reciente.
+ * Devuelve [Long.MIN_VALUE] si la fecha es nula, vacía o inválida.
+ */
+fun parseDateSortKey(dateStr: String?): Long {
+    val trimmed = dateStr?.trim().orEmpty()
+    if (trimmed.isEmpty()) return Long.MIN_VALUE
+
+    val splitIndex = trimmed.indexOfFirst { it == 'T' || it == ' ' }
+    val datePart = if (splitIndex >= 0) trimmed.substring(0, splitIndex) else trimmed
+    val timePart = if (splitIndex >= 0) trimmed.substring(splitIndex + 1) else ""
+
+    val parts = when {
+        datePart.contains("-") -> datePart.split("-")
+        datePart.contains("/") -> datePart.split("/")
+        else -> return Long.MIN_VALUE
+    }
+    if (parts.size != 3) return Long.MIN_VALUE
+
+    val year: Int
+    val month: Int
+    val day: Int
+    if (parts[0].length == 4) {
+        year = parts[0].toIntOrNull() ?: return Long.MIN_VALUE
+        month = parts[1].toIntOrNull() ?: return Long.MIN_VALUE
+        day = parts[2].toIntOrNull() ?: return Long.MIN_VALUE
+    } else if (parts[2].length == 4) {
+        day = parts[0].toIntOrNull() ?: return Long.MIN_VALUE
+        month = parts[1].toIntOrNull() ?: return Long.MIN_VALUE
+        year = parts[2].toIntOrNull() ?: return Long.MIN_VALUE
+    } else {
+        return Long.MIN_VALUE
+    }
+
+    if ((month !in 1..12) || (day !in 1..31)) return Long.MIN_VALUE
+
+    var hour = 0
+    var minute = 0
+    var second = 0
+    if (timePart.isNotEmpty()) {
+        val cleanTime = timePart
+            .substringBefore('.')
+            .substringBefore('Z')
+            .substringBefore('+')
+            .substringBefore('-')
+        val timeParts = cleanTime.split(":")
+        hour = timeParts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 0
+        minute = timeParts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+        second = timeParts.getOrNull(2)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+    }
+
+    return ((((year * 100L + month) * 100L + day) * 100L + hour) * 100L + minute) * 100L + second
+}
