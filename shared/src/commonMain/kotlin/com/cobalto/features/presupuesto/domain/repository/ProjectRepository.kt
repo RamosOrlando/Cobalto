@@ -38,4 +38,5 @@ interface ProjectRepository {
     fun getApuResourcesForProjectItem(projectId: String, itemId: String): Flow<List<ApuResourceItem>>
     suspend fun addResourceToProjectItem(projectId: String, itemId: String, resourceId: String, quantity: Double)
     suspend fun deleteResourceFromProjectItem(projectId: String, itemId: String, resourceId: String)
+    suspend fun reorderProjectItemResources(projectId: String, itemId: String, reorderedResourceIds: List<String>)
 }

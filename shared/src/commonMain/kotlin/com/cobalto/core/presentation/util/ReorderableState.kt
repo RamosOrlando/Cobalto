@@ -6,8 +6,8 @@ import kotlin.math.roundToInt
 @Stable
 class ReorderableState<T>(
     initialItems: List<T>,
-    private val getItemId: (T) -> String,
-    private val onReordered: (List<T>) -> Unit
+    private var getItemId: (T) -> String,
+    private var onReordered: (List<T>) -> Unit,
 ) {
     var localItems by mutableStateOf(initialItems)
         private set
@@ -21,16 +21,25 @@ class ReorderableState<T>(
     var dragDeltaY by mutableFloatStateOf(0f)
         private set
 
-    var isPendingReorder by mutableStateOf(false)
+    var isPendingReorder by mutableStateOf(value = false)
         private set
 
     val isDragging: Boolean get() = draggingItemId != null
+
+    fun updateCallbacks(
+        getItemId: (T) -> String,
+        onReordered: (List<T>) -> Unit,
+    ) {
+        this.getItemId = getItemId
+        this.onReordered = onReordered
+    }
 
     fun updateItems(newItems: List<T>) {
         if (draggingItemId == null) {
             val currentIds = localItems.map(getItemId)
             val incomingIds = newItems.map(getItemId)
-            if (!isPendingReorder || currentIds == incomingIds) {
+            val idsChanged = currentIds.size != incomingIds.size || currentIds.toSet() != incomingIds.toSet()
+            if (!isPendingReorder || currentIds == incomingIds || idsChanged) {
                 localItems = newItems
                 isPendingReorder = false
             }
@@ -38,6 +47,7 @@ class ReorderableState<T>(
     }
 
     fun startDrag(item: T) {
+        if (localItems.size <= 1) return
         val id = getItemId(item)
         val index = localItems.indexOfFirst { getItemId(it) == id }
         if (index != -1) {
@@ -48,11 +58,12 @@ class ReorderableState<T>(
     }
 
     fun onDrag(dragAmountY: Float) {
+        if (draggingItemId == null) return
         dragDeltaY += dragAmountY
     }
 
     fun endDrag(rowHeightPx: Float) {
-        if (draggingItemId != null && draggingInitialIndex != -1 && localItems.isNotEmpty()) {
+        if ((draggingItemId != null) && (draggingInitialIndex != -1) && localItems.isNotEmpty() && (rowHeightPx > 0f)) {
             val steps = (dragDeltaY / rowHeightPx).roundToInt()
             val targetIndex = (draggingInitialIndex + steps).coerceIn(0, localItems.lastIndex)
 
@@ -72,7 +83,9 @@ class ReorderableState<T>(
     }
 
     fun getTargetIndex(rowHeightPx: Float): Int {
-        if (draggingItemId == null || draggingInitialIndex == -1 || localItems.isEmpty()) return -1
+        if ((draggingItemId == null) || (draggingInitialIndex == -1) || localItems.isEmpty() || (rowHeightPx <= 0f)) {
+            return -1
+        }
         val steps = (dragDeltaY / rowHeightPx).roundToInt()
         return (draggingInitialIndex + steps).coerceIn(0, localItems.lastIndex)
     }
@@ -86,10 +99,10 @@ class ReorderableState<T>(
 
         return if (id == draggingItemId) {
             dragDeltaY
-        } else if (draggingItemId != null && draggingInitialIndex != -1 && targetIndex != -1) {
-            if (draggingInitialIndex < targetIndex && index in (draggingInitialIndex + 1)..targetIndex) {
+        } else if ((draggingItemId != null) && (draggingInitialIndex != -1) && (targetIndex != -1)) {
+            if ((draggingInitialIndex < targetIndex) && (index in (draggingInitialIndex + 1)..targetIndex)) {
                 -rowHeightPx
-            } else if (draggingInitialIndex > targetIndex && index in targetIndex..<draggingInitialIndex) {
+            } else if ((draggingInitialIndex > targetIndex) && (index in targetIndex..<draggingInitialIndex)) {
                 rowHeightPx
             } else {
                 0f
@@ -107,12 +120,12 @@ class ReorderableState<T>(
         val targetIndex = getTargetIndex(rowHeightPx)
         val isDraggingThisItem = id == draggingItemId
 
-        return if (isDraggingThisItem && targetIndex != -1) {
+        return if (isDraggingThisItem && (targetIndex != -1)) {
             targetIndex + 1
-        } else if (draggingItemId != null && draggingInitialIndex != -1 && targetIndex != -1) {
-            if (draggingInitialIndex < targetIndex && index in (draggingInitialIndex + 1)..targetIndex) {
+        } else if ((draggingItemId != null) && (draggingInitialIndex != -1) && (targetIndex != -1)) {
+            if ((draggingInitialIndex < targetIndex) && (index in (draggingInitialIndex + 1)..targetIndex)) {
                 index
-            } else if (draggingInitialIndex > targetIndex && index in targetIndex..<draggingInitialIndex) {
+            } else if ((draggingInitialIndex > targetIndex) && (index in targetIndex..<draggingInitialIndex)) {
                 index + 2
             } else {
                 index + 1
@@ -127,9 +140,13 @@ class ReorderableState<T>(
 fun <T> rememberReorderableState(
     items: List<T>,
     getItemId: (T) -> String,
-    onReordered: (List<T>) -> Unit
+    onReordered: (List<T>) -> Unit,
+    stateKey: Any? = Unit,
 ): ReorderableState<T> {
-    val state = remember(items) { ReorderableState(items, getItemId, onReordered) }
+    val state = remember(stateKey) { ReorderableState(items, getItemId, onReordered) }
+    SideEffect {
+        state.updateCallbacks(getItemId, onReordered)
+    }
     LaunchedEffect(items) {
         state.updateItems(items)
     }

@@ -20,7 +20,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cobalto.core.presentation.theme.IndustrialShapes
-import com.cobalto.features.incidence_format.presentation.IncidenceFormatDialog
 import com.cobalto.features.presupuesto.domain.model.Project
 import com.cobalto.features.presupuesto.presentation.components.CreateProjectDialog
 import org.koin.compose.viewmodel.koinViewModel
@@ -33,7 +32,6 @@ fun ProjectScreen(
 ) {
     val projects by viewModel.projects.collectAsState()
     val showCreateDialog by viewModel.showCreateDialog.collectAsState()
-    val showIncidenceDialog by viewModel.showIncidenceDialog.collectAsState()
     var selectedProject by remember { mutableStateOf<Project?>(null) }
 
     LaunchedEffect(selectedProject) {
@@ -51,22 +49,6 @@ fun ProjectScreen(
             onDismiss = { viewModel.onDismissCreateDialog() },
             onCreateProject = { name, desc ->
                 viewModel.createProject(name, desc)
-            }
-        )
-    }
-
-    if (showIncidenceDialog) {
-        val activeProject = selectedProject ?: projects.firstOrNull()
-        val activeProjectId = activeProject?.projectId ?: ""
-        val projectIncidences by viewModel.getProjectIncidenceFormats(activeProjectId).collectAsState(initial = emptyList())
-
-        IncidenceFormatDialog(
-            initialFormats = projectIncidences,
-            onDismiss = { viewModel.onDismissIncidenceDialog() },
-            onSave = { updatedList ->
-                if (activeProjectId.isNotEmpty()) {
-                    viewModel.saveProjectIncidenceFormats(activeProjectId, updatedList)
-                }
             }
         )
     }
@@ -137,10 +119,11 @@ fun ProjectScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "Proyectos (${projects.size})",
@@ -148,15 +131,6 @@ fun ProjectScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Button(
-                                onClick = { viewModel.onShowCreateDialog() },
-                                shape = IndustrialShapes.small,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Nuevo", fontSize = 12.sp)
-                            }
                         }
                     }
 
@@ -230,12 +204,14 @@ fun ProjectCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
+                val modulesLabel = if (project.moduleCount == 1) "módulo" else "módulos"
+                val itemsLabel = if (project.itemCount == 1) "ítem" else "ítems"
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = IndustrialShapes.small
                 ) {
                     Text(
-                        text = "Archivo: ${project.filePath}",
+                        text = "${project.moduleCount} $modulesLabel · ${project.itemCount} $itemsLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

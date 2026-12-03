@@ -15,6 +15,7 @@ import com.cobalto.features.category.data.repository.CategoryRepositoryImpl
 import com.cobalto.features.category.domain.repository.CategoryRepository
 import com.cobalto.features.category.domain.use_case.GetCategoriesUseCase
 import com.cobalto.features.category.presentation.CategoryViewModel
+import com.cobalto.features.apu.presentation.ApuResourcePickerViewModel
 import com.cobalto.features.db.data.remote.DbRemoteDataSource
 import com.cobalto.features.db.data.remote.SupabaseDbDataSource
 import com.cobalto.features.db.data.repository.DbRepositoryImpl
@@ -97,10 +98,6 @@ val dataModule = module {
     single { get<AppDatabase>().decimalFormatDao() }
     single { get<AppDatabase>().incidenceFormatDao() }
     single { get<AppDatabase>().projectDao() }
-    single { get<AppDatabase>().projectModuleDao() }
-    single { get<AppDatabase>().projectItemDao() }
-    single { get<AppDatabase>().projectItemResourceDao() }
-    single { get<AppDatabase>().projectIncidenceFormatDao() }
 
     factory<CategoryRemoteDataSource> { SupabaseCategoryDataSource(get()) }
     single<CategoryRepository> { CategoryRepositoryImpl(get(), get()) }
@@ -164,6 +161,7 @@ val viewModelModule = module {
     viewModelOf(::CategoryViewModel)
     viewModelOf(::DbViewModel)
     viewModelOf(::ProjectViewModel)
+    viewModelOf(::ApuResourcePickerViewModel)
     viewModelOf(::SectionViewModel)
     viewModelOf(::MakerViewModel)
     viewModelOf(::ResourceViewModel)

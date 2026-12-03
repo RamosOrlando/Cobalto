@@ -74,9 +74,10 @@ fun NavigationRoot(
                 )
                 else -> MainScreen(
                     onLogout = {
-                        viewModel.onLogout()
-                        backstack.clear()
-                        backstack.add(Screen.Login)
+                        viewModel.onLogout {
+                            backstack.clear()
+                            backstack.add(Screen.Login)
+                        }
                     },
                     initialScreen = key,
                     userRole = userRole,

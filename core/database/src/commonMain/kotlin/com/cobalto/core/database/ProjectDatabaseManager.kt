@@ -6,14 +6,14 @@ import kotlinx.coroutines.sync.withLock
 class ProjectDatabaseManager(
     private val factory: ProjectDatabaseFactory
 ) {
-    private val instances = mutableMapOf<String, AppDatabase>()
+    private val instances = mutableMapOf<String, ProjectDatabase>()
     private val mutex = Mutex()
 
-    suspend fun getDatabaseForFile(filePath: String): AppDatabase {
+    suspend fun getDatabaseForFile(filePath: String): ProjectDatabase {
         return mutex.withLock {
             instances.getOrPut(filePath) {
                 val builder = factory.createDatabaseBuilder(filePath)
-                getRoomDatabase(builder)
+                getProjectDatabase(builder)
             }
         }
     }
@@ -21,6 +21,13 @@ class ProjectDatabaseManager(
     suspend fun closeDatabase(filePath: String) {
         mutex.withLock {
             instances.remove(filePath)?.close()
+        }
+    }
+
+    suspend fun closeAll() {
+        mutex.withLock {
+            instances.values.forEach { it.close() }
+            instances.clear()
         }
     }
 

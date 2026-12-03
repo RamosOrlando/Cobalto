@@ -8,17 +8,17 @@ import kotlinx.cinterop.ExperimentalForeignApi
 
 actual class ProjectDatabaseFactory {
     @OptIn(ExperimentalForeignApi::class)
-    actual fun createDatabaseBuilder(fileName: String): RoomDatabase.Builder<AppDatabase> {
+    actual fun createDatabaseBuilder(fileName: String): RoomDatabase.Builder<ProjectDatabase> {
         val dbPath = if (fileName.startsWith("/")) fileName else NSHomeDirectory() + "/" + fileName
         val fileManager = NSFileManager.defaultManager
         val parentDir = dbPath.substringBeforeLast("/", "")
         if (parentDir.isNotEmpty()) {
             fileManager.createDirectoryAtPath(parentDir, true, null, null)
         }
-        return Room.databaseBuilder<AppDatabase>(
+        return Room.databaseBuilder<ProjectDatabase>(
             name = dbPath,
-            factory = { AppDatabaseConstructor.initialize() }
-        ).fallbackToDestructiveMigration(true)
+            factory = { ProjectDatabaseConstructor.initialize() }
+        )
     }
 
     @OptIn(ExperimentalForeignApi::class)

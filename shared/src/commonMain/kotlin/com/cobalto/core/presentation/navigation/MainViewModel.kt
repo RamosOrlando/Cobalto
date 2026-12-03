@@ -7,6 +7,7 @@ import com.cobalto.core.domain.util.ResultState
 import com.cobalto.features.auth.domain.repository.AuthRepository
 import com.cobalto.features.user.domain.repository.UserRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -20,7 +21,7 @@ data class UserHeaderState(
     val roleName: String = "",
     val email: String = "",
     val planName: String = "",
-    val daysRemaining: Int = 0
+    val daysRemaining: Int = -999
 )
 
 class MainViewModel(
@@ -34,6 +35,8 @@ class MainViewModel(
     private val _quoteModeEnabled = MutableStateFlow(false)
     val quoteModeEnabled = _quoteModeEnabled.asStateFlow()
 
+    private var syncJob: Job? = null
+
     init {
         observeUserSession()
     }
@@ -45,68 +48,73 @@ class MainViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeUserSession() {
         authRepository.getUserIdFlow()
-            .onEach { userId ->
+            .distinctUntilChanged()
+            .flatMapLatest { userId ->
+                syncJob?.cancel()
                 println("MainViewModel: User session changed: $userId")
                 if (userId == null) {
-                    _userHeaderState.update { UserHeaderState() }
+                    _userHeaderState.value = UserHeaderState()
+                    flowOf(UserHeaderState())
                 } else {
-                    val email = authRepository.getCurrentUserEmail() ?: ""
-                    _userHeaderState.update { it.copy(email = email) }
-                    
-                    // Trigger refreshes for new user
-                    viewModelScope.launch {
-                        userRepository.getUser(userId)
-                        userRepository.refreshSubscriptionHistory(userId)
-                        userRepository.refreshMetadata()
-                    }
-                }
-            }
-            .filterNotNull()
-            .flatMapLatest { userId ->
-                combine(
-                    userRepository.getUserFlow(userId),
-                    userRepository.getRolesFlow(),
-                    userRepository.getSubscriptionHistoryFlow(userId),
-                    userRepository.getActivePlansFlow()
-                ) { userRes, rolesRes, subsRes, plansRes ->
-                    if (userRes is ResultState.Success && rolesRes is ResultState.Success &&
-                        subsRes is ResultState.Success && plansRes is ResultState.Success) {
-                        
-                        val user = userRes.data
-                        val roles = rolesRes.data
-                        val subs = subsRes.data
-                        val plans = plansRes.data
-                        
-                        if (user != null) {
-                            val role = roles.find { it.roleId == user.roleId }
-                            val latestSub = subs.maxByOrNull { it.startDate }
-                            val plan = latestSub?.let { sub ->
-                                plans.find { it.planId == sub.planId }
-                            }
+                    val authEmail = authRepository.getCurrentUserEmail() ?: ""
+                    _userHeaderState.value = UserHeaderState(email = authEmail)
 
-                            val daysRemaining = latestSub?.let { sub ->
-                                try {
-                                    val now = Instant.parse(getCurrentIsoDate()).toLocalDateTime(TimeZone.currentSystemDefault()).date
-                                    val end = LocalDate.parse(sub.endDate.substringBefore("T"))
-                                    now.daysUntil(end)
-                                } catch (e: Exception) {
-                                    -1
+                    // Sync in strict FK dependency order: metadata -> user -> subscription history
+                    syncJob = viewModelScope.launch {
+                        userRepository.syncUserSessionData(userId)
+                    }
+
+                    combine(
+                        userRepository.getUserFlow(userId),
+                        userRepository.getRolesFlow(),
+                        userRepository.getSubscriptionHistoryFlow(userId),
+                        userRepository.getActivePlansFlow()
+                    ) { userRes, rolesRes, subsRes, plansRes ->
+                        val currentEmail = authRepository.getCurrentUserEmail() ?: authEmail
+                        if (userRes is ResultState.Success && rolesRes is ResultState.Success &&
+                            subsRes is ResultState.Success && plansRes is ResultState.Success
+                        ) {
+                            val user = userRes.data
+                            val roles = rolesRes.data
+                            val subs = subsRes.data
+                            val plans = plansRes.data
+
+                            if (user != null) {
+                                val role = roles.find { it.roleId == user.roleId }
+                                val latestSub = subs.maxByOrNull { it.startDate }
+                                val plan = latestSub?.let { sub ->
+                                    plans.find { it.planId == sub.planId }
                                 }
-                            } ?: -999
 
-                            UserHeaderState(
-                                fullName = "${user.name} ${user.lastName}",
-                                roleName = role?.name ?: "Usuario",
-                                email = authRepository.getCurrentUserEmail() ?: "",
-                                planName = plan?.name ?: if (latestSub != null) "Plan #${latestSub.planId}" else "Sin Plan",
-                                daysRemaining = daysRemaining
-                            )
+                                val daysRemaining = latestSub?.let { sub ->
+                                    try {
+                                        val now = Instant.parse(getCurrentIsoDate())
+                                            .toLocalDateTime(TimeZone.currentSystemDefault()).date
+                                        val end = LocalDate.parse(sub.endDate.substringBefore("T"))
+                                        now.daysUntil(end)
+                                    } catch (e: Exception) {
+                                        -1
+                                    }
+                                } ?: -999
+
+                                UserHeaderState(
+                                    fullName = "${user.name} ${user.lastName}".trim(),
+                                    roleName = role?.name ?: "Usuario",
+                                    email = user.email.ifBlank { currentEmail },
+                                    planName = plan?.name ?: if (latestSub != null) "Plan #${latestSub.planId}" else "Sin Plan",
+                                    daysRemaining = daysRemaining
+                                )
+                            } else {
+                                UserHeaderState(
+                                    email = currentEmail,
+                                    planName = "Sin Plan",
+                                    daysRemaining = -999
+                                )
+                            }
                         } else {
-                            UserHeaderState(email = authRepository.getCurrentUserEmail() ?: "", planName = "Sin Plan", daysRemaining = -999)
+                            null
                         }
-                    } else {
-                        _userHeaderState.value // Keep current if loading or error
-                    }
+                    }.filterNotNull()
                 }
             }
             .onEach { newState ->

@@ -2,13 +2,17 @@ package com.cobalto.features.presupuesto.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cobalto.features.apu.domain.util.ApuCalculator
 import com.cobalto.features.db.domain.model.DbItem
 import com.cobalto.features.db.domain.model.DbSubItem
 import com.cobalto.features.db.domain.repository.DbRepository
+import com.cobalto.features.decimal_format.domain.model.DecimalFormat
+import com.cobalto.features.decimal_format.domain.repository.DecimalFormatRepository
 import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
 import com.cobalto.features.presupuesto.domain.model.Project
 import com.cobalto.features.presupuesto.domain.model.ProjectModule
 import com.cobalto.features.presupuesto.domain.repository.ProjectRepository
+import com.cobalto.features.resource.domain.repository.ResourceRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,7 +24,9 @@ import kotlinx.coroutines.launch
 
 class ProjectViewModel(
     private val projectRepository: ProjectRepository,
-    private val dbRepository: DbRepository
+    private val dbRepository: DbRepository,
+    private val resourceRepository: ResourceRepository,
+    private val decimalFormatRepository: DecimalFormatRepository,
 ) : ViewModel() {
 
     init {
@@ -29,6 +35,9 @@ class ProjectViewModel(
 
     fun refreshDbData() {
         viewModelScope.launch {
+            runCatching {
+                decimalFormatRepository.refreshDecimalFormats()
+            }
             runCatching {
                 dbRepository.syncDbs()
                 dbRepository.getDbs().first().forEach { db ->
@@ -60,11 +69,15 @@ class ProjectViewModel(
             initialValue = emptyList()
         )
 
+    val decimalFormats: StateFlow<List<DecimalFormat>> = decimalFormatRepository.getDecimalFormatsFlow()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     private val _showCreateDialog = MutableStateFlow(false)
     val showCreateDialog: StateFlow<Boolean> = _showCreateDialog.asStateFlow()
-
-    private val _showIncidenceDialog = MutableStateFlow(false)
-    val showIncidenceDialog: StateFlow<Boolean> = _showIncidenceDialog.asStateFlow()
 
     fun onShowCreateDialog() {
         _showCreateDialog.value = true
@@ -74,12 +87,10 @@ class ProjectViewModel(
         _showCreateDialog.value = false
     }
 
-    fun onShowIncidenceDialog() {
-        _showIncidenceDialog.value = true
-    }
-
-    fun onDismissIncidenceDialog() {
-        _showIncidenceDialog.value = false
+    fun saveDecimalFormatsLocally(formats: List<DecimalFormat>) {
+        viewModelScope.launch {
+            decimalFormatRepository.saveDecimalFormatsLocally(formats)
+        }
     }
 
     fun createProject(name: String, description: String?) {
@@ -174,6 +185,33 @@ class ProjectViewModel(
     fun saveProjectIncidenceFormats(projectId: String, formats: List<IncidenceFormat>) {
         viewModelScope.launch {
             projectRepository.saveProjectIncidenceFormats(projectId, formats)
+            recalculateAllProjectItemTotals(projectId, formats)
+        }
+    }
+
+    private suspend fun recalculateAllProjectItemTotals(
+        projectId: String,
+        incidences: List<IncidenceFormat>,
+    ) {
+        runCatching {
+            val modules = projectRepository.getModulesForProject(projectId).first()
+            modules.flatMap { it.items }.forEach { projectItem ->
+                val resources = projectRepository.getApuResourcesForProjectItem(projectId, projectItem.itemId).first()
+                if (resources.isNotEmpty()) {
+                    val calculation = ApuCalculator.calculate(
+                        resources = resources,
+                        incidenceFormats = incidences,
+                        sortByOrderIndex = true,
+                        fallbackTotal = projectItem.unitPrice,
+                    )
+                    projectRepository.updateItemQuantityAndPrice(
+                        projectId = projectId,
+                        itemId = projectItem.itemId,
+                        quantity = projectItem.quantity,
+                        unitPrice = calculation.grandTotal,
+                    )
+                }
+            }
         }
     }
 
@@ -190,6 +228,18 @@ class ProjectViewModel(
     fun deleteResourceFromProjectItem(projectId: String, itemId: String, resourceId: String) {
         viewModelScope.launch {
             projectRepository.deleteResourceFromProjectItem(projectId, itemId, resourceId)
+        }
+    }
+
+    fun reorderProjectItemResources(projectId: String, itemId: String, reorderedResourceIds: List<String>) {
+        viewModelScope.launch {
+            projectRepository.reorderProjectItemResources(projectId, itemId, reorderedResourceIds)
+        }
+    }
+
+    fun refreshResources() {
+        viewModelScope.launch {
+            runCatching { resourceRepository.refreshResources() }
         }
     }
 

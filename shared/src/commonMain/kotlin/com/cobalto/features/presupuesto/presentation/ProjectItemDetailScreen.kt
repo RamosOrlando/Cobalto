@@ -1,91 +1,49 @@
 package com.cobalto.features.presupuesto.presentation
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import com.cobalto.core.common.util.pdf.PdfGenerator
-import com.cobalto.features.apu.domain.model.ApuCategorySection
-import com.cobalto.features.apu.domain.model.ApuResourceItem
+import com.cobalto.features.apu.domain.util.ApuCalculator
 import com.cobalto.features.apu.presentation.ApuDetailContent
-import com.cobalto.features.incidence_format.domain.util.ApuIncidenceCalculator
 import com.cobalto.features.presupuesto.domain.model.Project
 import com.cobalto.features.presupuesto.domain.model.ProjectItem
-import com.cobalto.features.resource.domain.repository.ResourceRepository
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
-import org.koin.compose.koinInject
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectItemDetailScreen(
     project: Project,
     item: ProjectItem,
     viewModel: ProjectViewModel,
     onBackClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    resourceRepository: ResourceRepository = koinInject()
+    modifier: Modifier = Modifier
 ) {
-    var allDynamicResources by remember { mutableStateOf<List<ApuResourceItem>>(emptyList()) }
+    val resources by remember(project.projectId, item.itemId) {
+        viewModel.getApuResourcesForProjectItem(project.projectId, item.itemId)
+    }.collectAsState(initial = emptyList())
 
-    val incidenceFormats by viewModel.getProjectIncidenceFormats(project.projectId).collectAsState(initial = emptyList())
+    val incidenceFormats by remember(project.projectId) {
+        viewModel.getProjectIncidenceFormats(project.projectId)
+    }.collectAsState(initial = emptyList())
 
     LaunchedEffect(item.itemId) {
-        launch {
-            runCatching { resourceRepository.refreshResources() }
-        }
-
-        viewModel.getApuResourcesForProjectItem(project.projectId, item.itemId).collectLatest { resources ->
-            allDynamicResources = resources
-        }
+        viewModel.refreshResources()
     }
 
-    val materialsList = remember(allDynamicResources) {
-        allDynamicResources.filter { it.sectionId != "Labor-Labor" && it.sectionId != "Equipment-Equipment" }
-    }
-
-    val manoDeObraList = remember(allDynamicResources) {
-        allDynamicResources.filter { it.sectionId == "Labor-Labor" }
-    }
-
-    val equiposList = remember(allDynamicResources) {
-        allDynamicResources.filter { it.sectionId == "Equipment-Equipment" }
-    }
-
-    val apuSections = remember(materialsList, manoDeObraList, equiposList) {
-        listOf(
-            ApuCategorySection(number = "1.-", title = "MATERIALES", items = materialsList),
-            ApuCategorySection(number = "2.-", title = "MANO DE OBRA", items = manoDeObraList),
-            ApuCategorySection(number = "3.-", title = "EQUIPO, MAQUINARIA Y HERRAMIENTAS", items = equiposList)
+    val calculation = remember(resources, incidenceFormats, item.unitPrice) {
+        ApuCalculator.calculate(
+            resources = resources,
+            incidenceFormats = incidenceFormats,
+            sortByOrderIndex = true,
+            fallbackTotal = item.unitPrice
         )
     }
 
-    val evaluatedIncidences = remember(apuSections, incidenceFormats) {
-        val matSubtotal = apuSections.find { it.title == "MATERIALES" }?.subtotal ?: 0.0
-        val moSubtotal = apuSections.find { it.title == "MANO DE OBRA" }?.subtotal ?: 0.0
-        val eqSubtotal = apuSections.find { it.title == "EQUIPO, MAQUINARIA Y HERRAMIENTAS" }?.subtotal ?: 0.0
-
-        ApuIncidenceCalculator.calculateIncidences(
-            subtotalMaterials = matSubtotal,
-            subtotalLabor = moSubtotal,
-            subtotalEquipment = eqSubtotal,
-            incidences = incidenceFormats
-        )
-    }
-
-    val grandTotal = remember(apuSections, evaluatedIncidences, item.unitPrice) {
-        val finalIncidence = evaluatedIncidences.find {
-            it.incidence.codigo.uppercase() == "T-PU" || it.incidence.incidenceId.uppercase() == "M"
-        } ?: evaluatedIncidences.lastOrNull()
-
-        val calculatedPU = finalIncidence?.calculatedValue ?: apuSections.sumOf { it.subtotal }
-        if (calculatedPU > 0.0) calculatedPU else item.unitPrice
-    }
-
-    // Persist grandTotal directly into project's item unitPrice
-    LaunchedEffect(grandTotal) {
-        if (grandTotal >= 0.0 && grandTotal != item.unitPrice) {
-            viewModel.updateProjectItemUnitPrice(project.projectId, item.itemId, item.quantity, grandTotal)
+    LaunchedEffect(calculation.grandTotal) {
+        if (calculation.grandTotal >= 0.0 && calculation.grandTotal != item.unitPrice) {
+            viewModel.updateProjectItemUnitPrice(
+                projectId = project.projectId,
+                itemId = item.itemId,
+                quantity = item.quantity,
+                unitPrice = calculation.grandTotal
+            )
         }
     }
 
@@ -93,9 +51,9 @@ fun ProjectItemDetailScreen(
         title = item.name,
         code = item.code,
         unit = item.unit,
-        apuSections = apuSections,
-        evaluatedIncidences = evaluatedIncidences,
-        grandTotal = grandTotal,
+        apuSections = calculation.sections,
+        evaluatedIncidences = calculation.evaluatedIncidences,
+        grandTotal = calculation.grandTotal,
         onBackClick = onBackClick,
         onQuantityChange = { resourceItem, newQty ->
             if (!resourceItem.code.isNullOrEmpty()) {
@@ -123,6 +81,16 @@ fun ProjectItemDetailScreen(
                 resourceId = resource.resourceId,
                 quantity = 1.0
             )
+        },
+        onReorderResources = { reorderedItems ->
+            val reorderedResourceIds = reorderedItems.mapNotNull { it.code }.filter { it.isNotBlank() }
+            if (reorderedResourceIds.isNotEmpty()) {
+                viewModel.reorderProjectItemResources(
+                    projectId = project.projectId,
+                    itemId = item.itemId,
+                    reorderedResourceIds = reorderedResourceIds
+                )
+            }
         },
         modifier = modifier
     )

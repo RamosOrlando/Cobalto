@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,8 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,10 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -39,13 +34,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import com.cobalto.core.presentation.components.AdaptiveMultiAddPickerLayout
+import com.cobalto.core.presentation.components.CalculationSettingsMenuButton
+import com.cobalto.core.presentation.components.ReorderableColumn
 import com.cobalto.core.presentation.components.SwipeToRevealDeleteBox
+import com.cobalto.core.presentation.components.rememberMultiAddPickerState
 import com.cobalto.core.presentation.theme.IndustrialShapes
-import com.cobalto.core.presentation.util.rememberReorderableState
 import com.cobalto.features.presupuesto.domain.model.Project
 import com.cobalto.features.presupuesto.domain.model.ProjectItem
 import com.cobalto.features.presupuesto.domain.model.ProjectModule
-import com.cobalto.features.presupuesto.presentation.components.AddItemDialog
 import com.cobalto.features.presupuesto.presentation.components.AddModuleDialog
 import com.cobalto.features.presupuesto.presentation.components.DbItemPickerContent
 import org.koin.compose.viewmodel.koinViewModel
@@ -71,10 +67,11 @@ fun ProjectDetailScreen(
     }
 
     var showAddModuleDialog by remember { mutableStateOf(false) }
-    var selectedModuleForAddItem by remember { mutableStateOf<ProjectModule?>(null) }
 
     val modules by viewModel.getModulesForProject(project.projectId).collectAsState(initial = emptyList())
     val projectTotal by viewModel.getProjectTotalAmount(project.projectId).collectAsState(initial = 0.0)
+    val projectIncidences by viewModel.getProjectIncidenceFormats(project.projectId).collectAsState(initial = emptyList())
+    val decimalFormats by viewModel.decimalFormats.collectAsState()
 
     if (showAddModuleDialog) {
         AddModuleDialog(
@@ -86,28 +83,9 @@ fun ProjectDetailScreen(
         )
     }
 
-    selectedModuleForAddItem?.let { mod ->
-        AddItemDialog(
-            moduleTitle = "${mod.code} ${mod.title}",
-            onDismiss = { selectedModuleForAddItem = null },
-            onAddItem = { code, name, unit, quantity, unitPrice ->
-                viewModel.addItem(
-                    projectId = project.projectId,
-                    moduleId = mod.moduleId,
-                    code = code,
-                    name = name,
-                    unit = unit,
-                    quantity = quantity,
-                    unitPrice = unitPrice
-                )
-                selectedModuleForAddItem = null
-            }
-        )
-    }
-
-    var targetModuleForAddItem by remember { mutableStateOf<ProjectModule?>(null) }
-    var showDbItemPicker by remember { mutableStateOf(false) }
-    var pickerAddedCount by remember { mutableIntStateOf(0) }
+    val itemPickerState = rememberMultiAddPickerState<ProjectModule>(
+        targetKey = { it.moduleId }
+    )
     val availableDbs by viewModel.availableDbs.collectAsState()
 
     Column(
@@ -157,29 +135,22 @@ fun ProjectDetailScreen(
 
                 Spacer(modifier = Modifier.width(4.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = project.name,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Archivo: ${project.filePath}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp
-                    )
-                }
+                Text(
+                    text = project.name,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
 
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = IndustrialShapes.small
                 ) {
                     Text(
-                        text = "Total: S/ ${formatDouble(projectTotal)}",
+                        text = "Total: ${formatDouble(projectTotal)} Bs.",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -189,17 +160,17 @@ fun ProjectDetailScreen(
 
                 Spacer(modifier = Modifier.width(4.dp))
 
-                IconButton(
-                    onClick = { viewModel.onShowIncidenceDialog() },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Opciones del Proyecto",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                CalculationSettingsMenuButton(
+                    incidenceFormats = projectIncidences,
+                    onSaveIncidenceFormats = { updatedList ->
+                        viewModel.saveProjectIncidenceFormats(project.projectId, updatedList)
+                    },
+                    decimalFormats = decimalFormats,
+                    onSaveDecimalFormats = { updatedList ->
+                        viewModel.saveDecimalFormatsLocally(updatedList)
+                    },
+                    contentDescription = "Configuraciones del Proyecto",
+                )
             }
         }
 
@@ -219,32 +190,27 @@ fun ProjectDetailScreen(
         }
 
         AdaptiveMultiAddPickerLayout(
-            isPickerVisible = showDbItemPicker,
-            pickerTitle = "Seleccionar Ítems",
-            pickerSubtitle = targetModuleForAddItem?.let { "Módulo: ${it.code} ${it.title}" }
-                ?: "Selecciona los ítems que deseas agregar al módulo.",
-            addedCount = pickerAddedCount,
+            state = itemPickerState,
+            pickerTitle = { "Seleccionar Ítems" },
+            pickerSubtitle = { targetModule -> "Módulo: ${targetModule.code} ${targetModule.title}" },
             finishButtonText = "Listo",
-            onFinishPicker = {
-                showDbItemPicker = false
-                pickerAddedCount = 0
-            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            pickerContent = {
+            pickerContent = { targetModule ->
                 DbItemPickerContent(
                     availableDbs = availableDbs,
                     viewModel = viewModel,
                     onSelectDbItem = { dbSubItem ->
-                        val targetModule = targetModuleForAddItem ?: modules.firstOrNull()
-                        val targetModuleId = targetModule?.moduleId ?: ""
+                        val resolvedModule = modules.find { it.moduleId == targetModule.moduleId }
+                            ?: modules.firstOrNull()
+                        val targetModuleId = resolvedModule?.moduleId ?: ""
                         viewModel.importDbItemToModule(
                             projectId = project.projectId,
                             moduleId = targetModuleId,
                             dbSubItem = dbSubItem
                         )
-                        pickerAddedCount++
+                        itemPickerState.recordAddition()
                     }
                 )
             },
@@ -257,13 +223,7 @@ fun ProjectDetailScreen(
                     items(displayModules, key = { it.moduleId }) { module ->
                         ModuleCardBlock(
                             module = module,
-                            onAddItemClick = {
-                                if (targetModuleForAddItem?.moduleId != module.moduleId || !showDbItemPicker) {
-                                    pickerAddedCount = 0
-                                }
-                                targetModuleForAddItem = module
-                                showDbItemPicker = true
-                            },
+                            onAddItemClick = { itemPickerState.open(module) },
                             onItemClick = { item -> selectedProjectItem = item },
                             onItemQuantityChange = { item, newQuantity ->
                                 viewModel.updateProjectItemUnitPrice(
@@ -294,17 +254,7 @@ fun ModuleCardBlock(
     onReorderItems: (moduleId: String, reorderedItemIds: List<String>) -> Unit,
     onDeleteItem: (String) -> Unit
 ) {
-    val reorderState = rememberReorderableState(
-        items = module.items,
-        getItemId = { it.itemId },
-        onReordered = { newOrder ->
-            onReorderItems(module.moduleId, newOrder.map { it.itemId })
-        }
-    )
-
-    val isModuleActiveForDrag = reorderState.isDragging
-    val density = LocalDensity.current
-    val rowHeightPx = with(density) { 52.dp.toPx() }
+    var isModuleActiveForDrag by remember(module.moduleId) { mutableStateOf(false) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -335,44 +285,45 @@ fun ModuleCardBlock(
                         else MaterialTheme.colorScheme.surfaceContainerHigh
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "${module.code} ${module.title}",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "(S/ ${formatDouble(module.totalAmount)})",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                IconButton(onClick = onAddItemClick, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.AddCircleOutline,
+                        contentDescription = "Agregar Ítem",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onAddItemClick, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Agregar Ítem",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Text(
+                    text = "${module.code} ${module.title}",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = "${formatDouble(module.totalAmount)} Bs.",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.End,
+                    maxLines = 1
+                )
             }
 
             HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
             // Items Table
-            if (reorderState.localItems.isEmpty()) {
+            if (module.items.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -399,43 +350,41 @@ fun ModuleCardBlock(
                         Text("Descripción", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(2.2f))
                         Text("Und", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(0.6f))
                         Text("Metrado", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(0.9f))
-                        Text("P.Unit", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(0.9f))
-                        Text("Parcial", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(1.0f))
-                        Spacer(modifier = Modifier.width(24.dp))
+                        Text("P.Unit", fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(0.9f))
+                        Text("Parcial", fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1.0f))
                     }
 
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
-                    reorderState.localItems.forEachIndexed { index, item ->
-                        key(item.itemId) {
-                            val isDraggingThisItem = item.itemId == reorderState.draggingItemId
-                            val itemOffsetY = reorderState.getItemOffsetY(item, rowHeightPx)
-
-                            SwipeToRevealDeleteBox(
-                                onDelete = { onDeleteItem(item.itemId) },
-                                enabled = !isModuleActiveForDrag,
-                                deleteContentDescription = "Eliminar ${item.name}",
-                                modifier = Modifier.graphicsLayer {
-                                    translationY = itemOffsetY
-                                    shadowElevation = if (isDraggingThisItem) 12f else 0f
-                                }
-                            ) {
-                                ItemTableRow(
-                                    item = item,
-                                    displayIndex = index + 1,
-                                    isDragging = isDraggingThisItem,
-                                    onClick = { onItemClick(item) },
-                                    onQuantityChange = { newQuantity -> onItemQuantityChange(item, newQuantity) },
-                                    onDragStart = { reorderState.startDrag(item) },
-                                    onDrag = { dragAmountY ->
-                                        reorderState.onDrag(dragAmountY)
-                                    },
-                                    onDragEnd = {
-                                        reorderState.endDrag(rowHeightPx)
-                                    }
-                                )
-                            }
-                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ReorderableColumn(
+                        items = module.items,
+                        getItemId = { it.itemId },
+                        onReordered = { newOrder ->
+                            onReorderItems(module.moduleId, newOrder.map { it.itemId })
+                        },
+                        stateKey = module.moduleId,
+                        estimatedRowHeight = 52.dp,
+                        onDraggingStateChange = { isModuleActiveForDrag = it },
+                        divider = {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                        }
+                    ) { index, item ->
+                        SwipeToRevealDeleteBox(
+                            onDelete = { onDeleteItem(item.itemId) },
+                            enabled = !isAnyItemDragging,
+                            deleteContentDescription = "Eliminar ${item.name}",
+                        ) {
+                            ItemTableRow(
+                                item = item,
+                                displayIndex = index + 1,
+                                isDragging = isDragging,
+                                dragHandleModifier = Modifier.reorderableLongPressHandle(minTouchHeight = 36.dp),
+                                onClick = { onItemClick(item) },
+                                onQuantityChange = { newQuantity -> onItemQuantityChange(item, newQuantity) },
+                            )
                         }
                     }
                 }
@@ -451,11 +400,9 @@ fun ItemTableRow(
     item: ProjectItem,
     displayIndex: Int,
     isDragging: Boolean,
+    dragHandleModifier: Modifier = Modifier,
     onClick: () -> Unit,
     onQuantityChange: (Double) -> Unit,
-    onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onDragEnd: () -> Unit
 ) {
     val avatarInitial = item.name.trim().take(1).uppercase().ifEmpty { displayIndex.toString() }
     val focusManager = LocalFocusManager.current
@@ -611,30 +558,33 @@ fun ItemTableRow(
             )
         }
 
-        Text(text = formatDouble(item.unitPrice), fontSize = 12.sp, modifier = Modifier.weight(0.9f))
-        Text(text = formatDouble(item.totalAmount), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1.0f))
+        Box(
+            modifier = Modifier.weight(0.9f),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Text(
+                text = formatDouble(item.unitPrice),
+                fontSize = 12.sp,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         Box(
             modifier = Modifier
-                .padding(start = 4.dp)
-                .pointerInput(Unit) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { onDragStart() },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            onDrag(dragAmount.y)
-                        },
-                        onDragEnd = { onDragEnd() },
-                        onDragCancel = { onDragEnd() }
-                    )
-                },
-            contentAlignment = Alignment.Center
+                .weight(1.0f)
+                .then(dragHandleModifier),
+            contentAlignment = Alignment.CenterEnd
         ) {
-            Icon(
-                imageVector = Icons.Default.DragHandle,
-                contentDescription = "Mover ítem",
-                tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.size(20.dp)
+            Text(
+                text = formatDouble(item.totalAmount),
+                fontSize = 12.sp,
+                textAlign = TextAlign.End,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

@@ -200,11 +200,24 @@ fun MainScreenContent(
                             }
 
                             if (currentScreen is Screen.Presupuesto) {
+                                val projectViewModel: ProjectViewModel = koinViewModel()
+
                                 IconButton(onClick = { }) {
                                     Icon(
                                         imageVector = Icons.Default.Settings,
                                         contentDescription = "Configuración de Presupuesto",
                                         tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { projectViewModel.onShowCreateDialog() },
+                                    modifier = Modifier.padding(end = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AddCircleOutline,
+                                        contentDescription = "Crear nuevo proyecto",
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }

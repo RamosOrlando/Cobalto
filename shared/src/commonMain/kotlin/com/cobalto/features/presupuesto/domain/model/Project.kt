@@ -10,5 +10,7 @@ data class Project(
     val filePath: String,
     val createdAt: String,
     val updatedAt: String,
-    val totalAmount: Double = 0.0
+    val totalAmount: Double = 0.0,
+    val moduleCount: Int = 0,
+    val itemCount: Int = 0
 )

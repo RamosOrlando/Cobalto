@@ -18,5 +18,7 @@ data class ProjectItemResourceEntity(
     @ColumnInfo(name = "resourceId")
     val resourceId: String,
     @ColumnInfo(name = "quantity")
-    val quantity: Double
+    val quantity: Double,
+    @ColumnInfo(name = "orderIndex", defaultValue = "0")
+    val orderIndex: Int = 0
 )

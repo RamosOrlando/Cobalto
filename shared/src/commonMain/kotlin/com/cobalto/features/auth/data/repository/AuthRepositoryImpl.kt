@@ -15,16 +15,23 @@ import kotlinx.serialization.json.put
 import com.cobalto.features.auth.domain.model.UserProfile
 import com.cobalto.features.auth.domain.model.UserRole
 import com.cobalto.core.database.auth.ProfileDao
+import com.cobalto.core.database.user.UserDao
+import com.cobalto.core.network.clearAuthSettingsStorage
 import com.cobalto.features.auth.data.mapper.toDomain
 import com.cobalto.features.auth.data.mapper.toEntity
+import io.github.jan.supabase.auth.SignOutScope
 
 class AuthRepositoryImpl(
     private val supabaseClient: SupabaseClient,
-    private val profileDao: ProfileDao
+    private val profileDao: ProfileDao,
+    private val userDao: UserDao
 ) : AuthRepository {
 
     override suspend fun signInWithEmail(email: String, password: String): Result<Unit> {
         return try {
+            // Clear any residual local user data before signing in as a (possibly different) user
+            profileDao.clearProfile()
+            userDao.clearUserSessionData()
             supabaseClient.auth.signInWith(Email) {
                 this.email = email.trim()
                 this.password = password
@@ -56,12 +63,15 @@ class AuthRepositoryImpl(
 
     override suspend fun signOut(): Result<Unit> {
         return try {
-            supabaseClient.auth.signOut()
+            supabaseClient.auth.signOut(SignOutScope.LOCAL)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            profileDao.clearProfile()
+            runCatching { supabaseClient.auth.clearSession() }
+            runCatching { clearAuthSettingsStorage() }
+            runCatching { profileDao.clearProfile() }
+            runCatching { userDao.clearUserSessionData() }
         }
     }
 
@@ -164,15 +174,20 @@ class AuthRepositoryImpl(
 
     override suspend fun awaitInitialization() {
         try {
-            checkFreshInstallAndClearSessionIfNeeded {
-                supabaseClient.auth.signOut()
-            }
+            // First let Supabase load any stored session so clearSession() clears both memory & storage
             supabaseClient.auth.awaitInitialization()
+            checkFreshInstallAndClearSessionIfNeeded {
+                runCatching { supabaseClient.auth.clearSession() }
+                runCatching { clearAuthSettingsStorage() }
+                runCatching { profileDao.clearProfile() }
+                runCatching { userDao.clearUserSessionData() }
+            }
         } catch (e: Exception) {
             // If initialization fails (e.g. network error during first refresh)
             // we ensure the local state is cleared if the session is invalid
             if (supabaseClient.auth.currentSessionOrNull() == null) {
-                profileDao.clearProfile()
+                runCatching { profileDao.clearProfile() }
+                runCatching { userDao.clearUserSessionData() }
             }
         }
     }

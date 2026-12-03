@@ -13,6 +13,9 @@ interface ProjectItemDao {
     @Query("SELECT * FROM ProjectItem WHERE moduleId = :moduleId ORDER BY orderIndex ASC, itemId ASC")
     fun getItemsForModule(moduleId: String): Flow<List<ProjectItemEntity>>
 
+    @Query("SELECT COUNT(*) FROM ProjectItem")
+    fun getItemCount(): Flow<Int>
+
     @Query("SELECT COALESCE(MAX(orderIndex), 0) FROM ProjectItem WHERE moduleId = :moduleId")
     suspend fun getMaxOrderIndexForModule(moduleId: String): Int
 

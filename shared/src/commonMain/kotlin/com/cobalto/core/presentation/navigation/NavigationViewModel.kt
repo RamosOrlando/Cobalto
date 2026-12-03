@@ -56,13 +56,18 @@ class NavigationViewModel(
 
     fun onLoginSuccess() {
         viewModelScope.launch {
+            _initialScreen.value = Screen.Home
             fetchProfile()
         }
     }
 
-    fun onLogout() {
+    fun onLogout(onComplete: () -> Unit = {}) {
         viewModelScope.launch {
+            syncManager.stopSyncing()
+            _userRole.value = null
             authRepository.signOut()
+            _initialScreen.value = Screen.Login
+            onComplete()
         }
     }
 }

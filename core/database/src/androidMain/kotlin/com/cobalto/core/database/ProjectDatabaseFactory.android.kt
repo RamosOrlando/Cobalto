@@ -6,7 +6,7 @@ import androidx.room.RoomDatabase
 import java.io.File
 
 actual class ProjectDatabaseFactory(private val context: Context) {
-    actual fun createDatabaseBuilder(fileName: String): RoomDatabase.Builder<AppDatabase> {
+    actual fun createDatabaseBuilder(fileName: String): RoomDatabase.Builder<ProjectDatabase> {
         val file = if (fileName.startsWith("/")) {
             File(fileName)
         } else {
@@ -15,11 +15,11 @@ actual class ProjectDatabaseFactory(private val context: Context) {
             File(baseDbDir, fileName)
         }
         file.parentFile?.mkdirs()
-        return Room.databaseBuilder<AppDatabase>(
+        return Room.databaseBuilder<ProjectDatabase>(
             context = context,
             name = file.absolutePath,
-            factory = { AppDatabaseConstructor.initialize() }
-        ).fallbackToDestructiveMigration(true)
+            factory = { ProjectDatabaseConstructor.initialize() }
+        )
     }
 
     actual fun deleteDatabaseFile(fileName: String): Boolean {

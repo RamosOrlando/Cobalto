@@ -1,9 +1,8 @@
 package com.cobalto.core.database.user
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -15,6 +14,9 @@ interface UserDao {
 
     @Upsert
     suspend fun insertUser(user: UserEntity)
+
+    @Query("DELETE FROM User")
+    suspend fun clearUsers()
 
     // Roles
     @Query("SELECT * FROM UserRole")
@@ -43,4 +45,31 @@ interface UserDao {
 
     @Upsert
     suspend fun insertSubscriptionHistory(history: SubscriptionHistoryEntity)
+
+    @Upsert
+    suspend fun insertSubscriptionHistories(histories: List<SubscriptionHistoryEntity>)
+
+    @Query("DELETE FROM SubscriptionHistory WHERE userId = :userId")
+    suspend fun clearSubscriptionHistoryForUser(userId: String)
+
+    @Query("DELETE FROM SubscriptionHistory")
+    suspend fun clearSubscriptionHistory()
+
+    @Transaction
+    suspend fun replaceSubscriptionHistoryForUser(
+        userId: String,
+        histories: List<SubscriptionHistoryEntity>
+    ) {
+        clearSubscriptionHistoryForUser(userId)
+        if (histories.isNotEmpty()) {
+            insertSubscriptionHistories(histories)
+        }
+    }
+
+    @Transaction
+    suspend fun clearUserSessionData() {
+        // SubscriptionHistory references User via ForeignKey.RESTRICT, so clear it first
+        clearSubscriptionHistory()
+        clearUsers()
+    }
 }

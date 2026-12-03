@@ -31,12 +31,17 @@ fun ProfileScreen(
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val name = headerState.fullName.ifBlank { "Orlando Ramos Flores" }
+    val name = headerState.fullName.ifBlank { headerState.email.ifBlank { "Usuario" } }
     val initial = name.take(1).uppercase()
-    val email = headerState.email.ifBlank { "orlando@cobalto.com" }
-    val role = if (headerState.roleName.isNotBlank()) headerState.roleName else "Administrador"
-    val plan = if (headerState.planName.isNotBlank()) headerState.planName else "Plan Pro"
-    val days = if (headerState.daysRemaining >= 0) "${headerState.daysRemaining} días restantes" else "Plan activo"
+    val email = headerState.email.ifBlank { "—" }
+    val role = headerState.roleName.ifBlank { "Usuario" }
+    val plan = headerState.planName.ifBlank { "Sin Plan" }
+    val days = when {
+        headerState.daysRemaining > 0 -> "${headerState.daysRemaining} días restantes"
+        headerState.daysRemaining == 0 -> "Vence hoy"
+        headerState.daysRemaining == -999 -> "Sin suscripción activa"
+        else -> "Plan vencido"
+    }
 
     Column(
         modifier = modifier

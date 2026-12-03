@@ -90,9 +90,9 @@ fun DrawerHeader(
     headerState: UserHeaderState,
     onClick: () -> Unit = {}
 ) {
-    val name = headerState.fullName.ifBlank { "Orlando Ramos Flores" }
+    val name = headerState.fullName.ifBlank { headerState.email.ifBlank { "Usuario" } }
     val initial = name.take(1).uppercase()
-    val subtitle = if (headerState.roleName.isNotBlank()) headerState.roleName else "Mi Cobalto"
+    val subtitle = headerState.roleName.ifBlank { "Cargando..." }
 
     Box(
         modifier = Modifier

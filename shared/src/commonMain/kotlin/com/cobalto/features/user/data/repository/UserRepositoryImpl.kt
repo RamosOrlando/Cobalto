@@ -70,11 +70,18 @@ class UserRepositoryImpl(
     override suspend fun getUser(userId: String): ResultState<User?> = withContext(Dispatchers.IO) {
         try {
             val remoteUser = remoteDataSource.getUser(userId)
-            remoteUser?.let { 
-                userDao.insertUser(it.toEntity())
+            remoteUser?.let { user ->
+                try {
+                    userDao.insertUser(user.toEntity())
+                } catch (fkError: Exception) {
+                    // Metadata (UserRole / UserProfession) might not be populated yet; sync and retry once
+                    refreshMetadata()
+                    userDao.insertUser(user.toEntity())
+                }
             }
             ResultState.Success(remoteUser)
         } catch (e: Exception) {
+            println("UserRepository: ERROR getting user $userId: ${e.message}")
             // Fallback to local
             val localUser = userDao.getUser(userId).firstOrNull()?.toDomain()
             ResultState.Success(localUser)
@@ -103,11 +110,13 @@ class UserRepositoryImpl(
     override suspend fun refreshSubscriptionHistory(userId: String): ResultState<Unit> = withContext(Dispatchers.IO) {
         try {
             val history = remoteDataSource.getSubscriptionHistory(userId)
-            history.forEach { 
-                userDao.insertSubscriptionHistory(it.toEntity())
-            }
+            userDao.replaceSubscriptionHistoryForUser(
+                userId = userId,
+                histories = history.map { it.toEntity() }
+            )
             ResultState.Success(Unit)
         } catch (e: Exception) {
+            println("UserRepository: ERROR refreshing subscription history for $userId: ${e.message}")
             ResultState.Error(e.message ?: "Error refreshing subscription history")
         }
     }
@@ -126,5 +135,25 @@ class UserRepositoryImpl(
         } catch (e: Exception) {
             ResultState.Error(e.message ?: "Error saving subscription history")
         }
+    }
+
+    override suspend fun syncUserSessionData(userId: String): ResultState<Unit> = withContext(Dispatchers.IO) {
+        try {
+            // Strict dependency order to satisfy Room ForeignKeys:
+            // 1. UserRole, UserProfession, UserPlan
+            refreshMetadata()
+            // 2. User (depends on UserRole & UserProfession)
+            getUser(userId)
+            // 3. SubscriptionHistory (depends on User & UserPlan)
+            refreshSubscriptionHistory(userId)
+            ResultState.Success(Unit)
+        } catch (e: Exception) {
+            println("UserRepository: ERROR syncing session data for $userId: ${e.message}")
+            ResultState.Error(e.message ?: "Error syncing user session data")
+        }
+    }
+
+    override suspend fun clearLocalUserData() = withContext(Dispatchers.IO) {
+        userDao.clearUserSessionData()
     }
 }

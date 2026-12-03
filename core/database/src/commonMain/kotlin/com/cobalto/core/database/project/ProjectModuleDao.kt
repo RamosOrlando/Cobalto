@@ -13,6 +13,9 @@ interface ProjectModuleDao {
     @Query("SELECT * FROM ProjectModule ORDER BY orderIndex ASC, code ASC")
     fun getAllModules(): Flow<List<ProjectModuleEntity>>
 
+    @Query("SELECT COUNT(*) FROM ProjectModule WHERE projectId = :projectId")
+    fun getModuleCountForProject(projectId: String): Flow<Int>
+
     @Upsert
     suspend fun insertModule(module: ProjectModuleEntity)
 

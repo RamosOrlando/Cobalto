@@ -19,4 +19,7 @@ interface UserRepository {
     suspend fun refreshSubscriptionHistory(userId: String): ResultState<Unit>
     fun getSubscriptionHistoryFlow(userId: String): Flow<ResultState<List<SubscriptionHistory>>>
     suspend fun saveSubscriptionHistory(history: SubscriptionHistory): ResultState<Unit>
+
+    suspend fun syncUserSessionData(userId: String): ResultState<Unit>
+    suspend fun clearLocalUserData()
 }

@@ -2,7 +2,7 @@ package com.cobalto.features.presupuesto.data.repository
 
 import com.cobalto.core.common.util.getCurrentIsoDate
 import com.cobalto.core.common.util.randomUUID
-import com.cobalto.core.database.AppDatabase
+import com.cobalto.core.database.ProjectDatabase
 import com.cobalto.core.database.ProjectDatabaseManager
 import com.cobalto.core.database.db_item_resource.DbItemResourceDao
 import com.cobalto.core.database.project.ProjectDao
@@ -14,17 +14,22 @@ import com.cobalto.core.database.project.ProjectModuleEntity
 import com.cobalto.core.database.project.ProjectResourceEntity
 import com.cobalto.core.database.resource.ResourceDao
 import com.cobalto.features.apu.domain.model.ApuResourceItem
+import com.cobalto.features.apu.domain.model.ResourceFilterType
 import com.cobalto.features.db.domain.model.DbSubItem
 import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
 import com.cobalto.features.presupuesto.domain.model.Project
 import com.cobalto.features.presupuesto.domain.model.ProjectItem
 import com.cobalto.features.presupuesto.domain.model.ProjectModule
 import com.cobalto.features.presupuesto.domain.repository.ProjectRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 class ProjectRepositoryImpl(
@@ -34,24 +39,51 @@ class ProjectRepositoryImpl(
     private val projectDatabaseManager: ProjectDatabaseManager
 ) : ProjectRepository {
 
-    private suspend fun getProjectDatabase(projectId: String): AppDatabase {
+    private suspend fun getProjectDatabase(projectId: String): ProjectDatabase {
         val project = projectDao.getProjectById(projectId)
         val filePath = project?.filePath ?: "projects/$projectId.db"
         return projectDatabaseManager.getDatabaseForFile(filePath)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun getAllProjects(): Flow<List<Project>> {
-        return projectDao.getAllProjects().map { entities ->
-            entities.map { entity ->
-                Project(
-                    projectId = entity.projectId,
-                    name = entity.name,
-                    description = entity.description,
-                    filePath = entity.filePath,
-                    createdAt = entity.createdAt,
-                    updatedAt = entity.updatedAt,
-                    totalAmount = entity.totalAmount
-                )
+        return projectDao.getAllProjects().flatMapLatest { entities ->
+            if (entities.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                val projectFlows = entities.map { entity ->
+                    flow {
+                        val baseProject = Project(
+                            projectId = entity.projectId,
+                            name = entity.name,
+                            description = entity.description,
+                            filePath = entity.filePath,
+                            createdAt = entity.createdAt,
+                            updatedAt = entity.updatedAt,
+                            totalAmount = entity.totalAmount
+                        )
+                        val projectDb = runCatching {
+                            projectDatabaseManager.getDatabaseForFile(entity.filePath)
+                        }.getOrNull()
+
+                        if (projectDb == null) {
+                            emit(baseProject)
+                        } else {
+                            emitAll(
+                                combine(
+                                    projectDb.projectModuleDao().getModuleCountForProject(entity.projectId),
+                                    projectDb.projectItemDao().getItemCount()
+                                ) { moduleCount, itemCount ->
+                                    baseProject.copy(
+                                        moduleCount = moduleCount,
+                                        itemCount = itemCount
+                                    )
+                                }.catch { emit(baseProject) }
+                            )
+                        }
+                    }
+                }
+                combine(projectFlows) { it.toList() }
             }
         }
     }
@@ -78,6 +110,9 @@ class ProjectRepositoryImpl(
 
             // Connect to per-project autonomous SQLite .db file
             val projectDb = projectDatabaseManager.getDatabaseForFile(filePath)
+
+            // Store project metadata inside the project's own .db file so it is self-contained
+            projectDb.projectDao().insertProject(entity)
 
             // Insert default module M01 PRESUPUESTO in this project's .db file
             val defaultModule = ProjectModuleEntity(
@@ -121,10 +156,10 @@ class ProjectRepositoryImpl(
 
     override suspend fun deleteProject(projectId: String) {
         val project = projectDao.getProjectById(projectId)
+        projectDao.deleteProject(projectId)
         if (project != null) {
             projectDatabaseManager.deleteProjectDatabaseFile(project.filePath)
         }
-        projectDao.deleteProject(projectId)
     }
 
     override fun getModulesForProject(projectId: String): Flow<List<ProjectModule>> {
@@ -297,11 +332,19 @@ class ProjectRepositoryImpl(
             if (resources.isNotEmpty()) {
                 val masterResourcesMap = resourceDao.getResources().first().associateBy { it.resourceId }
 
+                val orderCounters = mutableMapOf<ResourceFilterType, Int>()
                 val projectItemResources = resources.map { res ->
+                    val master = masterResourcesMap[res.resourceId]
+                    val sectionId = master?.sectionId ?: res.sectionId
+                    val resourceType = ResourceFilterType.fromSectionId(sectionId)
+                    val nextOrderIndex = (orderCounters[resourceType] ?: 0) + 1
+                    orderCounters[resourceType] = nextOrderIndex
+
                     ProjectItemResourceEntity(
                         itemId = newItemId,
                         resourceId = res.resourceId,
-                        quantity = res.quantity
+                        quantity = res.quantity,
+                        orderIndex = nextOrderIndex
                     )
                 }
                 projectDb.projectItemResourceDao().insertProjectItemResources(projectItemResources)
@@ -375,7 +418,8 @@ class ProjectRepositoryImpl(
                             unit = res.unit,
                             quantity = res.quantity,
                             unitPrice = res.price ?: 0.0,
-                            sectionId = res.sectionId
+                            sectionId = res.sectionId,
+                            orderIndex = res.orderIndex
                         )
                     }
                 }
@@ -390,20 +434,18 @@ class ProjectRepositoryImpl(
         quantity: Double
     ) {
         val projectDb = getProjectDatabase(projectId)
-        val entity = ProjectItemResourceEntity(
-            itemId = itemId,
-            resourceId = resourceId,
-            quantity = quantity
-        )
-        projectDb.projectItemResourceDao().insertProjectItemResource(entity)
+        val existingRelation = projectDb.projectItemResourceDao().getProjectItemResource(itemId, resourceId)
+        if (existingRelation != null) {
+            projectDb.projectItemResourceDao().updateQuantity(itemId, resourceId, quantity)
+            return
+        }
 
-        runCatching {
-            val existing = projectDb.projectResourceDao().getProjectResourceById(resourceId)
-            if (existing == null) {
-                val masterResourcesMap = resourceDao.getResources().first().associateBy { it.resourceId }
-                val master = masterResourcesMap[resourceId]
+        var projectResource = projectDb.projectResourceDao().getProjectResourceById(resourceId)
+        if (projectResource == null) {
+            runCatching {
+                val master = resourceDao.getResources().first().find { it.resourceId == resourceId }
                 if (master != null) {
-                    val projectRes = ProjectResourceEntity(
+                    val created = ProjectResourceEntity(
                         resourceId = master.resourceId,
                         name = master.name,
                         unit = master.unit,
@@ -414,10 +456,25 @@ class ProjectRepositoryImpl(
                         price = master.price ?: 0.0,
                         quoteDate = master.quoteDate
                     )
-                    projectDb.projectResourceDao().insertProjectResource(projectRes)
+                    projectDb.projectResourceDao().insertProjectResource(created)
+                    projectResource = created
                 }
             }
         }
+
+        val targetType = ResourceFilterType.fromSectionId(projectResource?.sectionId)
+        val currentResources = projectDb.projectItemResourceDao().getResourcesForProjectItem(itemId).first()
+        val maxOrderForType = currentResources
+            .filter { ResourceFilterType.fromSectionId(it.sectionId) == targetType }
+            .maxOfOrNull { it.orderIndex } ?: 0
+
+        val entity = ProjectItemResourceEntity(
+            itemId = itemId,
+            resourceId = resourceId,
+            quantity = quantity,
+            orderIndex = maxOrderForType + 1
+        )
+        projectDb.projectItemResourceDao().insertProjectItemResource(entity)
     }
 
     override suspend fun deleteResourceFromProjectItem(
@@ -426,6 +483,36 @@ class ProjectRepositoryImpl(
         resourceId: String
     ) {
         val projectDb = getProjectDatabase(projectId)
+        val deletedSectionId = projectDb.projectResourceDao().getProjectResourceById(resourceId)?.sectionId
+        val deletedType = ResourceFilterType.fromSectionId(deletedSectionId)
+
         projectDb.projectItemResourceDao().deleteProjectItemResource(itemId, resourceId)
+
+        val remainingSameType = projectDb.projectItemResourceDao()
+            .getResourcesForProjectItem(itemId)
+            .first()
+            .filter { ResourceFilterType.fromSectionId(it.sectionId) == deletedType }
+
+        remainingSameType.forEachIndexed { index, res ->
+            val newOrder = index + 1
+            if (res.orderIndex != newOrder) {
+                projectDb.projectItemResourceDao().updateOrderIndex(itemId, res.resourceId, newOrder)
+            }
+        }
+    }
+
+    override suspend fun reorderProjectItemResources(
+        projectId: String,
+        itemId: String,
+        reorderedResourceIds: List<String>
+    ) {
+        val projectDb = getProjectDatabase(projectId)
+        reorderedResourceIds.forEachIndexed { index, resourceId ->
+            projectDb.projectItemResourceDao().updateOrderIndex(
+                itemId = itemId,
+                resourceId = resourceId,
+                orderIndex = index + 1
+            )
+        }
     }
 }

@@ -9,9 +9,10 @@ import com.cobalto.features.db.domain.repository.DbRepository
 import com.cobalto.features.decimal_format.domain.model.DecimalFormat
 import com.cobalto.features.decimal_format.domain.repository.DecimalFormatRepository
 import com.cobalto.features.apu.domain.model.ApuResourceItem
+import com.cobalto.features.apu.domain.util.ApuCalculator
 import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
 import com.cobalto.features.incidence_format.domain.repository.IncidenceFormatRepository
-import com.cobalto.features.incidence_format.domain.util.ApuIncidenceCalculator
+import com.cobalto.features.resource.domain.repository.ResourceRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,7 +37,8 @@ sealed interface DbEvent {
 class DbViewModel(
     private val repository: DbRepository,
     private val decimalFormatRepository: DecimalFormatRepository,
-    private val incidenceFormatRepository: IncidenceFormatRepository
+    private val incidenceFormatRepository: IncidenceFormatRepository,
+    private val resourceRepository: ResourceRepository
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -170,6 +172,12 @@ class DbViewModel(
         }
     }
 
+    fun refreshResources() {
+        viewModelScope.launch {
+            runCatching { resourceRepository.refreshResources() }
+        }
+    }
+
     private suspend fun recalculateAllDbItemTotals(
         incidences: List<IncidenceFormat>,
         dbId: String
@@ -178,33 +186,11 @@ class DbViewModel(
             val items = repository.getDbItems(dbId).first()
             items.forEach { subItem ->
                 val resources = repository.getApuResourcesForDbItem(subItem.itemId).first()
-
-                val matSubtotal = resources
-                    .filter { it.sectionId != "Labor-Labor" && it.sectionId != "Equipment-Equipment" }
-                    .sumOf { it.totalPrice }
-
-                val moSubtotal = resources
-                    .filter { it.sectionId == "Labor-Labor" }
-                    .sumOf { it.totalPrice }
-
-                val eqSubtotal = resources
-                    .filter { it.sectionId == "Equipment-Equipment" }
-                    .sumOf { it.totalPrice }
-
-                val evaluated = ApuIncidenceCalculator.calculateIncidences(
-                    subtotalMaterials = matSubtotal,
-                    subtotalLabor = moSubtotal,
-                    subtotalEquipment = eqSubtotal,
-                    incidences = incidences
+                val calculation = ApuCalculator.calculate(
+                    resources = resources,
+                    incidenceFormats = incidences
                 )
-
-                val finalIncidence = evaluated.find {
-                    it.incidence.codigo.uppercase() == "T-PU" || it.incidence.incidenceId.uppercase() == "M"
-                } ?: evaluated.lastOrNull()
-
-                val newTotal = finalIncidence?.calculatedValue ?: (matSubtotal + moSubtotal + eqSubtotal)
-
-                repository.updateDbItemTotal(subItem.itemId, newTotal)
+                repository.updateDbItemTotal(subItem.itemId, calculation.grandTotal)
             }
         }
     }

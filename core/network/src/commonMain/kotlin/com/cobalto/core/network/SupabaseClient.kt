@@ -2,7 +2,6 @@ package com.cobalto.core.network
 
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.SettingsSessionManager
-import com.russhwolf.settings.Settings
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
@@ -25,7 +24,7 @@ object SupabaseClient {
                 // Enable logging for Postgrest to debug fetch issues
             }
             install(Auth) {
-                sessionManager = SettingsSessionManager(Settings())
+                sessionManager = SettingsSessionManager(createAuthSettings())
                 alwaysAutoRefresh = true
                 autoLoadFromStorage = true
             }
