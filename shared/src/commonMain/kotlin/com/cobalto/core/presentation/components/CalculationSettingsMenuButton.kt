@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,7 @@ fun CalculationSettingsMenuButton(
     resourcesSummary: List<ResourceSummaryItem> = emptyList(),
     showQuantityAndSubtotal: Boolean = false,
     onResourceUnitPriceChange: ((ResourceSummaryItem, Double) -> Unit)? = null,
+    onExportToExcel: (() -> Unit)? = null,
     buttonSize: Dp = 36.dp,
     iconSize: Dp = 20.dp,
     contentDescription: String = "Configuraciones",
@@ -148,6 +151,34 @@ fun CalculationSettingsMenuButton(
                     onClick = {
                         showSettingsMenu = false
                         selectedResourceCategory = category
+                    },
+                )
+            }
+
+            if (onExportToExcel != null) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Exportar a Excel",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.TableChart,
+                            contentDescription = null,
+                            tint = Color(0xFF1D6F42),
+                        )
+                    },
+                    onClick = {
+                        showSettingsMenu = false
+                        onExportToExcel()
                     },
                 )
             }

@@ -2,6 +2,12 @@ package com.cobalto.features.presupuesto.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cobalto.core.common.util.excel.BudgetExcelExporter
+import com.cobalto.core.common.util.excel.BudgetExportData
+import com.cobalto.core.common.util.excel.BudgetExportItem
+import com.cobalto.core.common.util.excel.BudgetExportModule
+import com.cobalto.core.common.util.excel.BudgetExportResult
+import com.cobalto.core.common.util.getCurrentDateStr
 import com.cobalto.core.domain.util.ItemMetadataValidator
 import com.cobalto.features.apu.domain.util.ApuCalculator
 import com.cobalto.features.db.domain.model.DbItem
@@ -24,14 +30,25 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+sealed interface BudgetExportUiState {
+    data object Idle : BudgetExportUiState
+    data object Exporting : BudgetExportUiState
+    data class Success(val filePath: String) : BudgetExportUiState
+    data class Error(val message: String) : BudgetExportUiState
+}
+
 class ProjectViewModel(
     private val projectRepository: ProjectRepository,
     private val dbRepository: DbRepository,
     private val resourceRepository: ResourceRepository,
     private val decimalFormatRepository: DecimalFormatRepository,
+    private val budgetExcelExporter: BudgetExcelExporter,
 ) : ViewModel() {
 
     private val pendingResourcePriceJobs = mutableMapOf<String, Job>()
+
+    private val _exportUiState = MutableStateFlow<BudgetExportUiState>(BudgetExportUiState.Idle)
+    val exportUiState: StateFlow<BudgetExportUiState> = _exportUiState.asStateFlow()
 
     init {
         refreshDbData()
@@ -284,5 +301,61 @@ class ProjectViewModel(
         viewModelScope.launch {
             projectRepository.updateItemQuantityAndPrice(projectId, itemId, quantity, unitPrice)
         }
+    }
+
+    fun exportProjectToExcel(project: Project) {
+        if (_exportUiState.value is BudgetExportUiState.Exporting) return
+        viewModelScope.launch {
+            _exportUiState.value = BudgetExportUiState.Exporting
+            val modules = runCatching {
+                projectRepository.getModulesForProject(project.projectId).first()
+            }.getOrElse { error ->
+                _exportUiState.value = BudgetExportUiState.Error(
+                    error.message ?: "No se pudieron obtener los ítems del presupuesto",
+                )
+                return@launch
+            }
+
+            val grandTotal = modules.sumOf { it.totalAmount }
+            val exportData = BudgetExportData(
+                projectName = project.name,
+                description = project.description,
+                exportDate = getCurrentDateStr(),
+                modules = modules.map { module ->
+                    BudgetExportModule(
+                        code = module.code,
+                        title = module.title,
+                        totalAmount = module.totalAmount,
+                        items = module.items.map { item ->
+                            BudgetExportItem(
+                                code = item.code,
+                                description = item.name,
+                                unit = item.unit,
+                                quantity = item.quantity,
+                                unitPrice = item.unitPrice,
+                                totalAmount = item.totalAmount,
+                            )
+                        },
+                    )
+                },
+                grandTotal = grandTotal,
+            )
+
+            when (val result = budgetExcelExporter.exportBudget(exportData)) {
+                is BudgetExportResult.Success -> {
+                    _exportUiState.value = BudgetExportUiState.Success(result.filePath)
+                }
+                BudgetExportResult.Cancelled -> {
+                    _exportUiState.value = BudgetExportUiState.Idle
+                }
+                is BudgetExportResult.Error -> {
+                    _exportUiState.value = BudgetExportUiState.Error(result.message)
+                }
+            }
+        }
+    }
+
+    fun clearExportState() {
+        _exportUiState.value = BudgetExportUiState.Idle
     }
 }

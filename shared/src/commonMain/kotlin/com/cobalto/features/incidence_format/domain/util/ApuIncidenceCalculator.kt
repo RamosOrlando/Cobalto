@@ -59,7 +59,7 @@ object ApuIncidenceCalculator {
                     val baseSum = tokens.sumOf { token ->
                         valueMap[token] ?: 0.0
                     }
-                    val factor = if (item.percent > 0.0) item.percent / 100.0 else 1.0
+                    val factor = item.percent.coerceAtLeast(0.0) / 100.0
                     baseSum * factor
                 }
             }

@@ -5,6 +5,8 @@ import androidx.room.RoomDatabase
 import com.cobalto.core.database.AppDatabase
 import com.cobalto.core.database.AppDatabaseConstructor
 import com.cobalto.core.database.ProjectDatabaseFactory
+import com.cobalto.core.common.util.excel.BudgetExcelExporter
+import com.cobalto.core.common.util.excel.JvmBudgetExcelExporter
 import com.cobalto.core.common.util.pdf.JvmPdfGenerator
 import com.cobalto.core.common.util.pdf.PdfGenerator
 import com.cobalto.core.common.util.share.JvmShareManager
@@ -24,6 +26,7 @@ actual val platformModule = module {
     }
 
     single { ProjectDatabaseFactory() }
+    single<BudgetExcelExporter> { JvmBudgetExcelExporter() }
     single<PdfGenerator> { JvmPdfGenerator() }
     single<ShareManager> { JvmShareManager() }
 }

@@ -15,6 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -75,6 +77,7 @@ fun ProjectDetailScreen(
         viewModel.getProjectResourcesSummary(project.projectId)
     }.collectAsState(initial = emptyList())
     val decimalFormats by viewModel.decimalFormats.collectAsState()
+    val exportUiState by viewModel.exportUiState.collectAsState()
 
     if (showAddModuleDialog) {
         AddModuleDialog(
@@ -84,6 +87,74 @@ fun ProjectDetailScreen(
                 showAddModuleDialog = false
             }
         )
+    }
+
+    when (val state = exportUiState) {
+        BudgetExportUiState.Idle -> Unit
+        BudgetExportUiState.Exporting -> {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Exportando a Excel") },
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        Text("Generando archivo del presupuesto...")
+                    }
+                },
+                confirmButton = {},
+            )
+        }
+        is BudgetExportUiState.Success -> {
+            AlertDialog(
+                onDismissRequest = { viewModel.clearExportState() },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = Color(0xFF1D6F42),
+                    )
+                },
+                title = { Text("Presupuesto exportado") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("El archivo Excel se guardó correctamente en:")
+                        Text(
+                            text = state.filePath,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.clearExportState() }) {
+                        Text("Aceptar")
+                    }
+                },
+            )
+        }
+        is BudgetExportUiState.Error -> {
+            AlertDialog(
+                onDismissRequest = { viewModel.clearExportState() },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                },
+                title = { Text("Error al exportar") },
+                text = { Text(state.message) },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.clearExportState() }) {
+                        Text("Cerrar")
+                    }
+                },
+            )
+        }
     }
 
     val itemPickerState = rememberMultiAddPickerState<ProjectModule>(
@@ -177,6 +248,9 @@ fun ProjectDetailScreen(
                             resourceId = resource.resourceId,
                             unitPrice = newPrice,
                         )
+                    },
+                    onExportToExcel = {
+                        viewModel.exportProjectToExcel(project)
                     },
                     contentDescription = "Configuraciones del Proyecto",
                 )

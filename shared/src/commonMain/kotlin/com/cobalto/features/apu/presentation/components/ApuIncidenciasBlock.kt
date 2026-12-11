@@ -119,7 +119,7 @@ internal fun ApuIncidenciasBlock(
                                 color = if (isFinalRow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (item.incidence.percent > 0.0 && item.incidence.percent < 100.0) {
+                                text = if (item.incidence.percent >= 0.0 && item.incidence.percent < 100.0) {
                                     "Fórmula: ${item.incidence.formula} (${item.incidence.percent}%)"
                                 } else {
                                     "Fórmula: ${item.incidence.formula}"

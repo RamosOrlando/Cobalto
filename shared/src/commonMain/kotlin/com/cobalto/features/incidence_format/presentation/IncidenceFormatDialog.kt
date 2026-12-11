@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -18,12 +19,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cobalto.core.presentation.theme.IndustrialShapes
 import com.cobalto.features.incidence_format.domain.model.IncidenceFormat
+import com.cobalto.features.incidence_format.domain.util.IncidenceFormulaValidator
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 
 @Composable
 fun IncidenceFormatDialog(
     initialFormats: List<IncidenceFormat>,
     onDismiss: () -> Unit,
-    onSave: (List<IncidenceFormat>) -> Unit
+    onSave: (List<IncidenceFormat>) -> Unit,
 ) {
     val baseFormats = remember(initialFormats) {
         if (initialFormats.isNotEmpty()) {
@@ -50,7 +54,10 @@ fun IncidenceFormatDialog(
     val editedPercents = remember(baseFormats) {
         mutableStateMapOf<String, String>().apply {
             baseFormats.forEach { format ->
-                put(format.incidenceId, format.percent.toString())
+                put(
+                    format.incidenceId,
+                    IncidenceFormulaValidator.formatPercentForInput(format.percent),
+                )
             }
         }
     }
@@ -58,9 +65,26 @@ fun IncidenceFormatDialog(
     val editedFormulas = remember(baseFormats) {
         mutableStateMapOf<String, String>().apply {
             baseFormats.forEach { format ->
-                put(format.incidenceId, format.formula)
+                put(format.incidenceId, format.formula.uppercase().filterNot { it.isWhitespace() })
             }
         }
+    }
+
+    val allowedLettersByRow = remember(baseFormats) {
+        baseFormats.associate { format ->
+            format.incidenceId to IncidenceFormulaValidator.allowedLettersFor(
+                targetIncidenceId = format.incidenceId,
+                allFormats = baseFormats,
+            )
+        }
+    }
+
+    val formulaRejectedHints = remember(baseFormats) {
+        mutableStateMapOf<String, String?>()
+    }
+
+    val percentRejectedHints = remember(baseFormats) {
+        mutableStateMapOf<String, String?>()
     }
 
     val baseDirectItems = remember(baseFormats) {
@@ -68,6 +92,18 @@ fun IncidenceFormatDialog(
     }
     val dependentItems = remember(baseFormats) {
         baseFormats.filter { it.formula.trim() != "1" }
+    }
+
+    val allFormulasValid = dependentItems.all { format ->
+        val formulaText = editedFormulas[format.incidenceId] ?: format.formula
+        val allowed = allowedLettersByRow[format.incidenceId].orEmpty()
+        IncidenceFormulaValidator.validateFormulaSyntax(formulaText, allowed) == null
+    }
+
+    val allPercentsValid = dependentItems.all { format ->
+        val percentText = editedPercents[format.incidenceId]
+            ?: IncidenceFormulaValidator.formatPercentForInput(format.percent)
+        IncidenceFormulaValidator.validatePercentValue(percentText) == null
     }
 
     AlertDialog(
@@ -143,16 +179,65 @@ fun IncidenceFormatDialog(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         dependentItems.forEach { format ->
+                            val allowedLetters = allowedLettersByRow[format.incidenceId].orEmpty()
+                            val currentFormula = editedFormulas[format.incidenceId] ?: format.formula
+                            val currentPercent = editedPercents[format.incidenceId]
+                                ?: IncidenceFormulaValidator.formatPercentForInput(format.percent)
+
+                            val formulaSyntaxError = IncidenceFormulaValidator.validateFormulaSyntax(
+                                formula = currentFormula,
+                                allowedLetters = allowedLetters,
+                            )
+                            val percentValueError = IncidenceFormulaValidator.validatePercentValue(currentPercent)
+
+                            val formulaRejectedHint = formulaRejectedHints[format.incidenceId]
+                            val percentRejectedHint = percentRejectedHints[format.incidenceId]
+
+                            LaunchedEffect(formulaRejectedHint) {
+                                if (formulaRejectedHint != null) {
+                                    delay(3.5.seconds)
+                                    if (formulaRejectedHints[format.incidenceId] == formulaRejectedHint) {
+                                        formulaRejectedHints[format.incidenceId] = null
+                                    }
+                                }
+                            }
+
+                            LaunchedEffect(percentRejectedHint) {
+                                if (percentRejectedHint != null) {
+                                    delay(3.5.seconds)
+                                    if (percentRejectedHints[format.incidenceId] == percentRejectedHint) {
+                                        percentRejectedHints[format.incidenceId] = null
+                                    }
+                                }
+                            }
+
                             IncidenceFormatRow(
                                 format = format,
-                                percentTextValue = editedPercents[format.incidenceId] ?: format.percent.toString(),
-                                formulaTextValue = editedFormulas[format.incidenceId] ?: format.formula,
-                                onPercentValueChange = { newText ->
-                                    editedPercents[format.incidenceId] = newText
+                                percentTextValue = currentPercent,
+                                formulaTextValue = currentFormula,
+                                formulaFeedbackMessage = formulaRejectedHint ?: formulaSyntaxError,
+                                percentFeedbackMessage = percentRejectedHint ?: percentValueError,
+                                onPercentValueChange = { rawInput ->
+                                    val filterResult = IncidenceFormulaValidator.filterPercentInput(rawInput)
+                                    if (filterResult.acceptedText != null) {
+                                        editedPercents[format.incidenceId] = filterResult.acceptedText
+                                        percentRejectedHints[format.incidenceId] = null
+                                    } else {
+                                        percentRejectedHints[format.incidenceId] = filterResult.rejectedMessage
+                                    }
                                 },
-                                onFormulaValueChange = { newFormula ->
-                                    editedFormulas[format.incidenceId] = newFormula
-                                }
+                                onFormulaValueChange = { rawInput ->
+                                    val filterResult = IncidenceFormulaValidator.filterFormulaInput(
+                                        rawInput = rawInput,
+                                        allowedLetters = allowedLetters,
+                                    )
+                                    if (filterResult.acceptedText != null) {
+                                        editedFormulas[format.incidenceId] = filterResult.acceptedText
+                                        formulaRejectedHints[format.incidenceId] = null
+                                    } else {
+                                        formulaRejectedHints[format.incidenceId] = filterResult.rejectedMessage
+                                    }
+                                },
                             )
                         }
                     }
@@ -161,13 +246,15 @@ fun IncidenceFormatDialog(
         },
         confirmButton = {
             Button(
+                enabled = allFormulasValid && allPercentsValid,
                 onClick = {
                     val updatedList = baseFormats.map { format ->
                         if (format.formula.trim() == "1") {
                             format
                         } else {
                             val percentText = editedPercents[format.incidenceId]
-                            val parsedPercent = percentText?.toDoubleOrNull() ?: format.percent
+                            val parsedPercent = percentText?.toDoubleOrNull()?.coerceAtLeast(0.0)
+                                ?: format.percent
                             val formulaText = editedFormulas[format.incidenceId]
                             val validFormula = if (!formulaText.isNullOrBlank()) formulaText.trim() else format.formula
                             format.copy(
@@ -196,6 +283,8 @@ fun IncidenceFormatRow(
     format: IncidenceFormat,
     percentTextValue: String,
     formulaTextValue: String,
+    formulaFeedbackMessage: String?,
+    percentFeedbackMessage: String?,
     onPercentValueChange: (String) -> Unit,
     onFormulaValueChange: (String) -> Unit
 ) {
@@ -249,13 +338,17 @@ fun IncidenceFormatRow(
                 // Editable Formula Field
                 OutlinedTextField(
                     value = formulaTextValue,
-                    onValueChange = { input ->
-                        onFormulaValueChange(input.uppercase())
-                    },
+                    onValueChange = onFormulaValueChange,
                     label = { Text("Fórmula", fontSize = 10.sp) },
                     placeholder = { Text("Ej: B+E") },
+                    isError = formulaFeedbackMessage != null,
                     modifier = Modifier.weight(1.3f),
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Next,
+                    ),
                     textStyle = LocalTextStyle.current.copy(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -266,13 +359,10 @@ fun IncidenceFormatRow(
                 // Editable Percent Field
                 OutlinedTextField(
                     value = percentTextValue,
-                    onValueChange = { input ->
-                        if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
-                            onPercentValueChange(input)
-                        }
-                    },
+                    onValueChange = onPercentValueChange,
                     label = { Text("Porcentaje (%)", fontSize = 10.sp) },
-                    placeholder = { Text("%") },
+                    placeholder = { Text("0") },
+                    isError = percentFeedbackMessage != null,
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     textStyle = LocalTextStyle.current.copy(
@@ -285,6 +375,26 @@ fun IncidenceFormatRow(
                         imeAction = ImeAction.Next
                     ),
                     shape = IndustrialShapes.small
+                )
+            }
+
+            if (formulaFeedbackMessage != null) {
+                Text(
+                    text = formulaFeedbackMessage,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+            }
+
+            if (percentFeedbackMessage != null) {
+                Text(
+                    text = percentFeedbackMessage,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 )
             }
         }
